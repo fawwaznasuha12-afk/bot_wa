@@ -7,6 +7,7 @@ const {
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const qrcode = require('qrcode-terminal');
+const http = require('http');
 const path = require('path');
 const config = require('./config');
 const { loadPlugins } = require('./src/lib/loader');
@@ -97,6 +98,12 @@ async function start() {
 
   return sock;
 }
+
+const PORT = process.env.PORT || 3000;
+http.createServer((_, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end(`${config.botName} is running`);
+}).listen(PORT, '0.0.0.0', () => console.log(`Health server listening on ${PORT}`));
 
 start().catch((err) => {
   console.error('Failed to start bot:', err);
