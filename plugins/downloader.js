@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { box } = require('../src/lib/ui');
 
 async function fetchBuffer(url, headers = {}) {
   const res = await axios.get(url, { responseType: 'arraybuffer', headers, timeout: 60000, maxRedirects: 5 });
@@ -52,12 +53,18 @@ module.exports = {
   name: 'dl',
   alias: ['download', 'tiktok', 'tt', 'ytmp3', 'ytmp4', 'yta', 'ytv'],
   category: 'downloader',
-  desc: 'Download media (TikTok, YouTube, or direct URL)',
+  desc: 'Download media (TikTok, YouTube, direct URL)',
   usage: '.dl <url> | .tiktok <url> | .ytmp3 <url> | .ytmp4 <url>',
   async execute(ctx) {
     const url = ctx.text.trim() || (ctx.m.quoted ? (ctx.m.quoted.message?.conversation || ctx.m.quoted.message?.extendedTextMessage?.text || '') : '');
     if (!url || !/^https?:\/\//i.test(url)) {
-      return ctx.reply(`Usage:\n${ctx.prefix}tiktok <url>\n${ctx.prefix}ytmp3 <url>\n${ctx.prefix}ytmp4 <url>\n${ctx.prefix}dl <direct url>`);
+      return ctx.reply(box('Downloader', [
+        `Usage:`,
+        `${ctx.prefix}tiktok <url>`,
+        `${ctx.prefix}ytmp3 <url>`,
+        `${ctx.prefix}ytmp4 <url>`,
+        `${ctx.prefix}dl <direct url>`
+      ]));
     }
 
     const cmd = ctx.command;
@@ -66,7 +73,7 @@ module.exports = {
       if (cmd === 'tiktok' || cmd === 'tt' || /tiktok\.com|vt\.tiktok\.com/i.test(url)) {
         const res = await tiktokDownload(url);
         if (res.type === 'images') {
-          await ctx.reply(`*TikTok*\n${res.title}\nBy: ${res.author}\nSending ${res.images.length} image(s)...`);
+          await ctx.reply(box('TikTok', [`Title: ${res.title}`, `Author: ${res.author}`, `Images: ${res.images.length}`]));
           for (let i = 0; i < Math.min(res.images.length, 10); i++) {
             const buf = await fetchBuffer(res.images[i]);
             await ctx.send({ image: buf, caption: i === 0 ? res.title : undefined });
@@ -79,7 +86,7 @@ module.exports = {
           }
         } else {
           const buf = await fetchBuffer(res.url, { 'User-Agent': 'Mozilla/5.0' });
-          await ctx.send({ video: buf, caption: `*${res.title}*\nBy: ${res.author}` });
+          await ctx.send({ video: buf, caption: box('TikTok', [`Title: ${res.title}`, `Author: ${res.author}`]) });
         }
         await ctx.react('✅');
         return;
@@ -96,7 +103,7 @@ module.exports = {
       if (cmd === 'ytmp4' || cmd === 'ytv' || (/youtube\.com|youtu\.be/i.test(url) && (cmd === 'dl' || cmd === 'download'))) {
         const res = await ytmp4(url);
         const buf = await fetchBuffer(res.url);
-        await ctx.send({ video: buf, caption: res.title || 'YouTube Video' });
+        await ctx.send({ video: buf, caption: box('YouTube', [`Title: ${res.title || 'YouTube Video'}`]) });
         await ctx.react('✅');
         return;
       }
@@ -118,7 +125,7 @@ module.exports = {
     } catch (err) {
       console.error('downloader error:', err.message);
       await ctx.react('❌');
-      await ctx.reply(`Download failed: ${err.message}`);
+      await ctx.reply(box('Download Failed', [err.message]));
     }
   }
 };

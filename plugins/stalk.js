@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { box } = require('../src/lib/ui');
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -22,12 +23,7 @@ async function stalkTikTok(username) {
     name: u.nickname || '-',
     bio: u.signature || '-',
     avatar: u.avatarLarger || u.avatarMedium || u.avatarThumb || null,
-    stats: {
-      followers: s.followerCount,
-      following: s.followingCount,
-      likes: s.heartCount,
-      videos: s.videoCount
-    },
+    stats: { followers: s.followerCount, following: s.followingCount, likes: s.heartCount, videos: s.videoCount },
     url: `https://www.tiktok.com/@${u.uniqueId || user}`
   };
 }
@@ -36,11 +32,7 @@ async function stalkInstagram(username) {
   const user = username.replace(/^@/, '').trim();
   const { data } = await axios.get(`https://i.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(user)}`, {
     timeout: 30000,
-    headers: {
-      'User-Agent': UA,
-      'x-ig-app-id': '936619743392459',
-      'Accept-Language': 'en-US,en;q=0.9'
-    }
+    headers: { 'User-Agent': UA, 'x-ig-app-id': '936619743392459', 'Accept-Language': 'en-US,en;q=0.9' }
   });
   const u = data?.data?.user;
   if (!u) throw new Error('Instagram user not found or access is restricted.');
@@ -50,11 +42,7 @@ async function stalkInstagram(username) {
     name: u.full_name || '-',
     bio: u.biography || '-',
     avatar: u.profile_pic_url_hd || u.profile_pic_url || null,
-    stats: {
-      followers: u.edge_followed_by?.count,
-      following: u.edge_follow?.count,
-      posts: u.edge_owner_to_timeline_media?.count
-    },
+    stats: { followers: u.edge_followed_by?.count, following: u.edge_follow?.count, posts: u.edge_owner_to_timeline_media?.count },
     url: `https://www.instagram.com/${u.username || user}`,
     private: !!u.is_private,
     verified: !!u.is_verified
@@ -91,7 +79,7 @@ async function stalkYouTubeChannel(query) {
   const image = getMeta('og:image') || getMeta('twitter:image') || null;
   const desc = getMeta('og:description') || getMeta('description') || '-';
   const canonical = (html.match(/<link rel="canonical" href="([^"]+)"/i) || [])[1] || url;
-  let subs = null;
+  let subs = '-';
   const subMatch = html.match(/"subscriberCountText":\{"simpleText":"([^"]+)"\}/);
   if (subMatch) subs = subMatch[1];
   return {
@@ -100,18 +88,20 @@ async function stalkYouTubeChannel(query) {
     name: title.replace(/ - YouTube$/, ''),
     bio: desc,
     avatar: image,
-    stats: { subscribers: subs || '-' },
+    stats: { subscribers: subs },
     url: canonical
   };
 }
 
 function formatProfile(p) {
-  const lines = [`*${p.platform} Profile*`];
-  lines.push(`Username: ${p.username || '-'}`);
-  lines.push(`Name: ${p.name || '-'}`);
+  const lines = [
+    `Platform: ${p.platform}`,
+    `Username: ${p.username || '-'}`,
+    `Name: ${p.name || '-'}`
+  ];
   if (p.verified !== undefined) lines.push(`Verified: ${p.verified ? 'yes' : 'no'}`);
   if (p.private !== undefined) lines.push(`Private: ${p.private ? 'yes' : 'no'}`);
-  if (p.bio) lines.push(`Bio: ${p.bio}`);
+  if (p.bio) lines.push(`Bio: ${String(p.bio).slice(0, 300)}`);
   if (p.stats) {
     for (const [k, v] of Object.entries(p.stats)) {
       if (v === undefined || v === null) continue;
@@ -119,14 +109,14 @@ function formatProfile(p) {
     }
   }
   if (p.url) lines.push(`URL: ${p.url}`);
-  return lines.join('\n');
+  return lines;
 }
 
 module.exports = {
   name: 'stalk',
   alias: ['stalktt', 'stalkig', 'stalkyt', 'stalkgh', 'igstalk', 'ttstalk', 'ytstalk'],
   category: 'osint',
-  desc: 'Look up public profiles (TikTok, Instagram, YouTube, GitHub, X)',
+  desc: 'Look up public profiles (TikTok/IG/YouTube/GitHub/X)',
   usage: '.stalk tt <username> | .stalk ig <username> | .stalk yt <@channel> | .stalk gh <username> | .stalk x <username>',
   async execute(ctx) {
     const map = { stalktt: 'tt', ttstalk: 'tt', stalkig: 'ig', igstalk: 'ig', stalkyt: 'yt', ytstalk: 'yt', stalkgh: 'gh' };
@@ -143,17 +133,17 @@ module.exports = {
     }
 
     if (!['tt', 'tiktok', 'ig', 'instagram', 'yt', 'youtube', 'gh', 'github', 'x', 'twitter'].includes(sub)) {
-      return ctx.reply(
-        `*Stalker*\n` +
-        `${ctx.prefix}stalk tt <username>\n` +
-        `${ctx.prefix}stalk ig <username>\n` +
-        `${ctx.prefix}stalk yt <@channel|url>\n` +
-        `${ctx.prefix}stalk gh <username>\n` +
-        `${ctx.prefix}stalk x <username>\n\n` +
-        `For TikTok and Instagram, the bot also sends the profile photo when available.`
-      );
+      return ctx.reply(box('Stalker', [
+        `${ctx.prefix}stalk tt <username>`,
+        `${ctx.prefix}stalk ig <username>`,
+        `${ctx.prefix}stalk yt <@channel|url>`,
+        `${ctx.prefix}stalk gh <username>`,
+        `${ctx.prefix}stalk x <username>`,
+        '',
+        'TikTok/Instagram: sends profile photo when available.'
+      ]));
     }
-    if (!target) return ctx.reply('Provide a username or URL.');
+    if (!target) return ctx.reply(box('Stalker', ['Provide a username or URL.']));
 
     await ctx.react('🔎');
     try {
@@ -169,13 +159,12 @@ module.exports = {
         try {
           const { data } = await axios.get(url, { timeout: 20000, headers: { 'User-Agent': UA } });
           const text = String(data).slice(0, 2000);
-          const m = text.match(/(.{0,200}@${user}.{0,200})/i);
-          bio = (m ? m[1] : text.split('\n').slice(0, 5).join(' ')).slice(0, 300);
+          bio = text.split('\n').slice(0, 4).join(' ').slice(0, 300) || '-';
         } catch {}
         profile = { platform: 'X (Twitter)', username: user, name: user, bio, avatar: null, stats: {}, url: `https://x.com/${user}` };
       }
 
-      const caption = formatProfile(profile);
+      const caption = box(`${profile.platform} Profile`, formatProfile(profile));
       if (profile.avatar && ['TikTok', 'Instagram', 'YouTube', 'GitHub'].includes(profile.platform)) {
         try {
           const buf = await fetchBuffer(profile.avatar);
@@ -189,7 +178,7 @@ module.exports = {
     } catch (err) {
       console.error('stalk error:', err.message);
       await ctx.react('❌');
-      await ctx.reply(`Lookup failed: ${err.response?.data?.message || err.message}\nSome platforms limit public access.`);
+      await ctx.reply(box('Stalk Failed', [err.response?.data?.message || err.message, 'Some platforms limit public access.']));
     }
   }
 };

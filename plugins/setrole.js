@@ -1,5 +1,6 @@
 const { isOwner } = require('../src/lib/permissions');
 const { setUser, getUser } = require('../src/lib/db');
+const { box } = require('../src/lib/ui');
 
 module.exports = {
   name: 'setrole',
@@ -17,14 +18,14 @@ module.exports = {
       const n = ctx.args[0].replace(/[^0-9]/g, '');
       if (n && n.length > 5) target = n + '@s.whatsapp.net';
     }
-    if (!target || !roleArg) return ctx.reply(`Usage: ${ctx.prefix}setrole @tag admin\nOr: ${ctx.prefix}setrole 628xxx user`);
+    if (!target || !roleArg) return ctx.reply(box('Set Role', [`Usage: ${ctx.prefix}setrole @tag admin`, `Or: ${ctx.prefix}setrole 628xxx user`]));
 
     if (isOwner(target) && roleArg !== 'admin') {
-      return ctx.reply("The owner's role cannot be changed.");
+      return ctx.reply(box('Set Role', ["The owner's role cannot be changed."]));
     }
 
     const user = getUser(target, {});
     setUser(target, { role: roleArg, name: user.name || '' });
-    await ctx.reply(`Role for ${target.replace(/@.*/, '')} set to *${roleArg}*.`);
+    await ctx.reply(box('Role Updated', [`User: ${target.replace(/@.*/, '')}`, `Role: ${roleArg}`]));
   }
 };

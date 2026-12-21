@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { box } = require('../src/lib/ui');
 
 async function webSearch(query, limit = 5) {
   const browser = await chromium.launch({ headless: true });
@@ -46,26 +47,26 @@ module.exports = {
   usage: '.search <query>',
   async execute(ctx) {
     const q = ctx.text.trim();
-    if (!q) return ctx.reply(`Usage: ${ctx.prefix}search <query>`);
+    if (!q) return ctx.reply(box('Search', [`Usage: ${ctx.prefix}search <query>`]));
     await ctx.react('🔎');
     try {
       const results = await webSearch(q, 5);
       if (!results.length) {
         await ctx.react('❌');
-        return ctx.reply('No results found.');
+        return ctx.reply(box('Search', ['No results found.']));
       }
-      let out = `*Web Search*\n${q}\n\n`;
+      const lines = [`Query: ${q}`, ''];
       results.forEach((r, i) => {
-        out += `${i + 1}. ${r.title}\n${r.href}\n`;
-        if (r.desc) out += `${r.desc.slice(0, 180)}\n`;
-        out += '\n';
+        lines.push(`${i + 1}. ${r.title}`);
+        lines.push(`   ${r.href}`);
+        if (r.desc) lines.push(`   ${r.desc.slice(0, 140)}`);
       });
       await ctx.react('✅');
-      await ctx.reply(out.trim());
+      await ctx.reply(box('Web Search', lines));
     } catch (err) {
       console.error('search error:', err.message);
       await ctx.react('❌');
-      await ctx.reply(`Search failed: ${err.message}\nMake sure Playwright Chromium is installed: npx playwright install chromium`);
+      await ctx.reply(box('Search Failed', [err.message, 'Make sure Playwright Chromium is installed:', 'npx playwright install chromium']));
     }
   },
   _webSearch: webSearch

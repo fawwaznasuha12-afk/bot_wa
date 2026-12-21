@@ -1,8 +1,9 @@
 const config = require('../config');
+const { section } = require('../src/lib/ui');
 
 module.exports = {
   name: 'menu',
-  alias: ['help', 'allmenu'],
+  alias: ['help', 'allmenu', 'h'],
   category: 'main',
   desc: 'Show available commands',
   usage: '.menu',
@@ -15,36 +16,50 @@ module.exports = {
       if (!byCat[cat]) byCat[cat] = [];
       byCat[cat].push(p);
     }
-    const order = ['main', 'downloader', 'group', 'game', 'search', 'osint', 'store', 'owner', 'other'];
+    const order = ['main', 'downloader', 'tools', 'group', 'game', 'search', 'osint', 'store', 'owner', 'other'];
     const cats = Object.keys(byCat).sort((a, b) => {
       const ia = order.indexOf(a); const ib = order.indexOf(b);
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
     });
 
-    const lines = [];
-    lines.push(`*${config.botName}*`);
-    lines.push(`Hi, ${pushName || 'there'}.`);
-    lines.push(`Role: ${role}`);
-    lines.push(`Prefix: ${prefix}`);
-    lines.push('');
+    const labels = {
+      main: 'INFO',
+      downloader: 'DOWNLOAD & MUSIC',
+      tools: 'TOOLS',
+      group: 'GROUP MANAGEMENT',
+      game: 'GAMES',
+      search: 'SEARCH',
+      osint: 'OSINT & STALKER',
+      store: 'STORE',
+      owner: 'OWNER',
+      other: 'OTHER'
+    };
+
+    const blocks = [];
+    blocks.push(
+      [
+        `*╭──❒ ${config.botName} ❒───⊷*`,
+        `│  Hi, ${pushName || 'there'}`,
+        `│  Role: ${role}`,
+        `│  Prefix: ${prefix}`,
+        '╰──────────────⊷'
+      ].join('\n')
+    );
 
     for (const cat of cats) {
-      lines.push(`*${cat.toUpperCase()}*`);
-      for (const p of byCat[cat]) {
-        const alias = p.alias?.length ? ` (${p.alias.map((a) => prefix + a).join(', ')})` : '';
-        lines.push(`• ${prefix}${p.name}${alias}`);
-        if (p.desc) lines.push(`  ${p.desc}`);
-      }
-      lines.push('');
+      const items = byCat[cat].map((p) => {
+        const names = [p.name, ...(p.alias || [])].map((n) => `${prefix}${n}`).join('/');
+        return names;
+      });
+      blocks.push(section(labels[cat] || cat.toUpperCase(), items));
     }
 
-    lines.push('*PLUGINS*');
-    lines.push(`• Send a .js file, then reply with: @plugin <name>`);
-    lines.push(`• Run it with: ${prefix}plugin_<name>`);
-    lines.push(`• Change prefix: ${prefix}setprefix <prefix>`);
-    lines.push('');
-    lines.push(`Commands: ${plugins.filter((p) => p.category !== 'hidden').length}`);
+    blocks.push(section('PLUGINS', [
+      `Send a .js file, then reply: @plugin <name>`,
+      `Run: ${prefix}plugin_<name>`,
+      `Manage: ${prefix}plugin list/del/info`
+    ]));
 
-    await ctx.reply(lines.join('\n').trim());
+    await ctx.reply(blocks.join('\n\n'));
   }
 };

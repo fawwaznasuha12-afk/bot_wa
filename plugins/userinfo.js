@@ -1,5 +1,6 @@
 const { getRole } = require('../src/lib/permissions');
 const { getUser } = require('../src/lib/db');
+const { box } = require('../src/lib/ui');
 
 module.exports = {
   name: 'userinfo',
@@ -20,15 +21,12 @@ module.exports = {
 
     const user = getUser(target, {});
     const role = getRole(target, user.name || '');
-    const lines = [
-      '*User Info*',
+    await ctx.reply(box('User Info', [
       `Name: ${user.name || '-'}`,
       `Number: ${target.replace(/@.*/, '')}`,
       `Role: ${role}`,
-      `JID: ${target}`,
       `Registered: ${user.createdAt || '-'}`,
       `Last seen: ${user.lastSeen || '-'}`
-    ];
-    await ctx.reply(lines.join('\n'));
+    ]));
   }
 };

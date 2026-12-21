@@ -1,4 +1,5 @@
 const config = require('../config');
+const { box } = require('../src/lib/ui');
 
 module.exports = {
   name: 'owner',
@@ -7,7 +8,7 @@ module.exports = {
   desc: 'Show owner contact',
   async execute(ctx) {
     const nums = (config.ownerNumber || []).filter(Boolean);
-    if (!nums.length) return ctx.reply('Owner number is not set in config.js.');
+    if (!nums.length) return ctx.reply(box('Owner', ['Owner number is not set in config.js.']));
     const contacts = nums.map((n) => {
       const clean = String(n).replace(/[^0-9]/g, '');
       return {

@@ -1,5 +1,6 @@
 const axios = require('axios');
 const dns = require('dns').promises;
+const { box } = require('../src/lib/ui');
 
 async function ipLookup(ip) {
   const { data } = await axios.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,message,continent,country,countryCode,regionName,city,zip,lat,lon,timezone,isp,org,as,asname,reverse,mobile,proxy,hosting,query`, { timeout: 20000 });
@@ -69,108 +70,94 @@ module.exports = {
     const target = (aliasMap[ctx.command] ? ctx.text : ctx.args.slice(1).join(' ')).trim();
 
     if (!sub || !['ip', 'gh', 'github', 'whois', 'domain', 'dns', 'header'].includes(sub)) {
-      return ctx.reply(
-        `*OSINT*\n` +
-        `${ctx.prefix}osint ip <ip/host>\n` +
-        `${ctx.prefix}osint gh <username>\n` +
-        `${ctx.prefix}osint whois <domain>\n` +
-        `${ctx.prefix}osint dns <domain>\n` +
-        `${ctx.prefix}osint header <url>\n\n` +
-        `Aliases: ${ctx.prefix}ip, ${ctx.prefix}ghuser, ${ctx.prefix}whois, ${ctx.prefix}dns, ${ctx.prefix}header`
-      );
+      return ctx.reply(box('OSINT', [
+        `${ctx.prefix}osint ip <ip/host>`,
+        `${ctx.prefix}osint gh <username>`,
+        `${ctx.prefix}osint whois <domain>`,
+        `${ctx.prefix}osint dns <domain>`,
+        `${ctx.prefix}osint header <url>`,
+        '',
+        `Aliases: ${ctx.prefix}ip ${ctx.prefix}ghuser ${ctx.prefix}whois ${ctx.prefix}dns ${ctx.prefix}header`
+      ]));
     }
-    if (!target) return ctx.reply(`Usage: ${ctx.prefix}osint ${sub} <target>`);
+    if (!target) return ctx.reply(box('OSINT', [`Usage: ${ctx.prefix}osint ${sub} <target>`]));
 
     await ctx.react('🔎');
     try {
       if (sub === 'ip') {
         const d = await ipLookup(target);
-        const out = [
-          '*IP Lookup*',
+        await ctx.react('✅');
+        return ctx.reply(box('IP Lookup', [
           `IP: ${d.query}`,
           `Continent: ${d.continent || '-'}`,
           `Country: ${d.country} (${d.countryCode})`,
           `Region: ${d.regionName}`,
           `City: ${d.city}`,
-          `ZIP: ${d.zip || '-'}`,
           `Timezone: ${d.timezone}`,
           `ISP: ${d.isp}`,
           `Org: ${d.org || '-'}`,
           `AS: ${d.as || '-'} (${d.asname || '-'})`,
           `Reverse: ${d.reverse || '-'}`,
           `Mobile: ${d.mobile ? 'yes' : 'no'} | Proxy: ${d.proxy ? 'yes' : 'no'} | Hosting: ${d.hosting ? 'yes' : 'no'}`,
-          `Location: ${d.lat}, ${d.lon}`,
           `Map: https://www.google.com/maps?q=${d.lat},${d.lon}`
-        ].join('\n');
-        await ctx.react('✅');
-        return ctx.reply(out);
+        ]));
       }
 
       if (sub === 'gh' || sub === 'github') {
         const d = await githubUser(target);
-        const out = [
-          '*GitHub User*',
+        await ctx.react('✅');
+        return ctx.reply(box('GitHub User', [
           `Username: ${d.login}`,
           `Name: ${d.name || '-'}`,
           `Bio: ${d.bio || '-'}`,
           `Company: ${d.company || '-'}`,
           `Location: ${d.location || '-'}`,
-          `Blog: ${d.blog || '-'}`,
           `Public repos: ${d.public_repos}`,
-          `Followers: ${d.followers}`,
-          `Following: ${d.following}`,
+          `Followers: ${d.followers} | Following: ${d.following}`,
           `Created: ${d.created_at || '-'}`,
           `URL: ${d.html_url}`
-        ].join('\n');
-        await ctx.react('✅');
-        return ctx.reply(out);
+        ]));
       }
 
       if (sub === 'whois' || sub === 'domain') {
         const { data, clean } = await whoisDomain(target);
-        const ns = (data.nameservers || []).map((n) => n.ldhName || n.unicodeName).filter(Boolean).slice(0, 8);
-        const status = (data.status || []).slice(0, 8);
-        const events = (data.events || []).slice(0, 8).map((e) => `${e.eventAction}: ${e.eventDate}`);
-        const out = [
-          '*WHOIS / RDAP*',
+        const ns = (data.nameservers || []).map((n) => n.ldhName || n.unicodeName).filter(Boolean).slice(0, 6);
+        const status = (data.status || []).slice(0, 5);
+        const events = (data.events || []).slice(0, 5).map((e) => `${e.eventAction}: ${e.eventDate}`);
+        await ctx.react('✅');
+        return ctx.reply(box('WHOIS / RDAP', [
           `Domain: ${clean}`,
-          `Handle: ${data.handle || '-'}`,
-          `LDH: ${data.ldhName || '-'}`,
           `Registrar: ${pickRdapName(data)}`,
           `Status: ${status.join(', ') || '-'}`,
           `Nameservers: ${ns.join(', ') || '-'}`,
           `Events: ${events.join(' | ') || '-'}`
-        ].join('\n');
-        await ctx.react('✅');
-        return ctx.reply(out);
+        ]));
       }
 
       if (sub === 'dns') {
         const d = await dnsLookup(target);
-        const out = [
-          '*DNS Lookup*',
+        await ctx.react('✅');
+        return ctx.reply(box('DNS Lookup', [
           `Domain: ${d.domain}`,
           `A: ${d.a.join(', ') || '-'}`,
           `AAAA: ${d.aaaa.join(', ') || '-'}`,
           `NS: ${d.ns.join(', ') || '-'}`,
           `MX: ${d.mx.join(', ') || '-'}`,
           `TXT: ${d.txt.join(' | ') || '-'}`
-        ].join('\n');
-        await ctx.react('✅');
-        return ctx.reply(out);
+        ]));
       }
 
       if (sub === 'header') {
         const d = await headerLookup(target);
-        const lines = ['*HTTP Headers*', `URL: ${d.url}`, `Status: ${d.status}`];
+        const lines = [`URL: ${d.url}`, `Status: ${d.status}`];
         for (const [k, v] of Object.entries(d.headers)) lines.push(`${k}: ${v}`);
         await ctx.react('✅');
-        return ctx.reply(lines.join('\n'));
+        return ctx.reply(box('HTTP Headers', lines));
       }
     } catch (err) {
       console.error('osint error:', err.message);
       await ctx.react('❌');
-      return ctx.reply(`OSINT lookup failed: ${err.response?.data?.message || err.message}`);
+      return ctx.reply(box('OSINT Failed', [err.response?.data?.message || err.message]));
     }
   }
 };

@@ -1,5 +1,6 @@
 const os = require('os');
 const config = require('../config');
+const { box } = require('../src/lib/ui');
 
 function formatUptime(sec) {
   const d = Math.floor(sec / 86400);
@@ -23,8 +24,7 @@ module.exports = {
     const mem = process.memoryUsage();
     const used = (mem.rss / 1024 / 1024).toFixed(1);
     const total = (os.totalmem() / 1024 / 1024).toFixed(0);
-    const lines = [
-      `*${config.botName} — Status*`,
+    await ctx.reply(box(`${config.botName} Status`, [
       `Name: ${config.botName}`,
       `Owner: ${config.ownerName}`,
       `Prefix: ${ctx.prefix}`,
@@ -34,7 +34,6 @@ module.exports = {
       `System uptime: ${formatUptime(os.uptime())}`,
       `RAM: ${used} MB / ${total} MB`,
       `Plugins: ${ctx.plugins.length}`
-    ];
-    await ctx.reply(lines.join('\n'));
+    ]));
   }
 };

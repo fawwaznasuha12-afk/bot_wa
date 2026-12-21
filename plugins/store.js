@@ -1,5 +1,6 @@
 const { getStore, saveStore } = require('../src/lib/db');
 const config = require('../config');
+const { box } = require('../src/lib/ui');
 
 function money(n) {
   const num = Number(n);
@@ -18,60 +19,75 @@ module.exports = {
     const rest = ctx.command === 'liststore' ? ctx.text : ctx.args.slice(1).join(' ').trim();
 
     if (ctx.isGroup && ['add', 'del', 'buy', 'detail', 'list'].includes(sub)) {
-      return ctx.reply('The store is only available in private chat.');
+      return ctx.reply(box('Store', ['The store is only available in private chat.']));
     }
 
     const store = getStore();
 
     if (sub === 'list') {
-      if (!store.items.length) return ctx.reply(`*${config.store.name}*\nNo items yet.\n\nAdmin: ${ctx.prefix}store add <name>|<price>|<description>`);
-      let out = `*${config.store.name}*\n${config.store.note}\n\n`;
+      if (!store.items.length) return ctx.reply(box(config.store.name, ['No items yet.', '', `Admin: ${ctx.prefix}store add <name>|<price>|<description>`]));
+      const lines = [config.store.note, ''];
       store.items.forEach((it, i) => {
-        out += `${i + 1}. ${it.name}\n   ID: ${it.id}\n   Price: ${money(it.price)}\n`;
+        lines.push(`${i + 1}. ${it.name}`);
+        lines.push(`   ID: ${it.id} | Price: ${money(it.price)}`);
       });
-      out += `\nDetails: ${ctx.prefix}store detail <id>\nBuy: ${ctx.prefix}store buy <id>`;
-      return ctx.reply(out.trim());
+      lines.push('');
+      lines.push(`Detail: ${ctx.prefix}store detail <id>`);
+      lines.push(`Buy: ${ctx.prefix}store buy <id>`);
+      return ctx.reply(box(config.store.name, lines));
     }
 
     if (sub === 'detail') {
       const id = rest.trim();
       const it = store.items.find((x) => String(x.id) === id || x.name.toLowerCase() === id.toLowerCase());
-      if (!it) return ctx.reply('Item not found. Use .store list to see available IDs.');
-      return ctx.reply(`*${it.name}*\nID: ${it.id}\nPrice: ${money(it.price)}\nDescription: ${it.desc || '-'}\n\nTo order: ${ctx.prefix}store buy ${it.id}`);
+      if (!it) return ctx.reply(box('Store', ['Item not found.', `Use ${ctx.prefix}store list to see available IDs.`]));
+      return ctx.reply(box(it.name, [`ID: ${it.id}`, `Price: ${money(it.price)}`, `Description: ${it.desc || '-'}`, '', `Order: ${ctx.prefix}store buy ${it.id}`]));
     }
 
     if (sub === 'buy') {
       const id = rest.trim();
       const it = store.items.find((x) => String(x.id) === id);
-      if (!it) return ctx.reply('Item not found. Use .store list to see available IDs.');
+      if (!it) return ctx.reply(box('Store', ['Item not found.', `Use ${ctx.prefix}store list to see available IDs.`]));
       const owner = (config.ownerNumber[0] || '').replace(/[^0-9]/g, '');
       const msg = `Hi, I'd like to order:\n- ${it.name} (ID: ${it.id})\n- Price: ${money(it.price)}`;
       const link = owner ? `https://wa.me/${owner}?text=${encodeURIComponent(msg)}` : '';
-      return ctx.reply(`*Order: ${it.name}*\nPrice: ${money(it.price)}\n\nContact the owner to complete the purchase:${owner ? `\n${link}` : '\n(owner number is not set in config.js)'}`);
+      return ctx.reply(box('Order', [
+        `Item: ${it.name}`,
+        `Price: ${money(it.price)}`,
+        '',
+        'Contact the owner to complete the purchase:',
+        owner ? link : '(owner number is not set in config.js)'
+      ]));
     }
 
-    if (ctx.role !== 'admin') return ctx.reply('This action is for admins only.');
+    if (ctx.role !== 'admin') return ctx.reply(box('Access Denied', ['This action is for the owner only.']));
 
     if (sub === 'add') {
       const parts = rest.split('|').map((s) => s.trim());
       const [name, price, ...descParts] = parts;
       const desc = descParts.join('|').trim();
-      if (!name || !price) return ctx.reply(`Usage: ${ctx.prefix}store add <name>|<price>|<description>`);
+      if (!name || !price) return ctx.reply(box('Store', [`Usage: ${ctx.prefix}store add <name>|<price>|<description>`]));
       const id = String(Date.now()).slice(-6);
       store.items.push({ id, name, price: Number(price) || price, desc, createdAt: new Date().toISOString() });
       saveStore(store);
-      return ctx.reply(`Item added.\nID: ${id}\nName: ${name}`);
+      return ctx.reply(box('Store', ['Item added.', `ID: ${id}`, `Name: ${name}`]));
     }
 
     if (sub === 'del') {
       const id = rest.trim();
       const idx = store.items.findIndex((x) => String(x.id) === id);
-      if (idx === -1) return ctx.reply('Item not found.');
+      if (idx === -1) return ctx.reply(box('Store', ['Item not found.']));
       const [removed] = store.items.splice(idx, 1);
       saveStore(store);
-      return ctx.reply(`Removed: ${removed.name} (${removed.id})`);
+      return ctx.reply(box('Store', [`Removed: ${removed.name}`, `ID: ${removed.id}`]));
     }
 
-    return ctx.reply(`*Store*\n${ctx.prefix}store list\n${ctx.prefix}store detail <id>\n${ctx.prefix}store buy <id>\n${ctx.prefix}store add <name>|<price>|<description> (admin)\n${ctx.prefix}store del <id> (admin)`);
+    return ctx.reply(box('Store', [
+      `${ctx.prefix}store list`,
+      `${ctx.prefix}store detail <id>`,
+      `${ctx.prefix}store buy <id>`,
+      `${ctx.prefix}store add <name>|<price>|<description> (admin)`,
+      `${ctx.prefix}store del <id> (admin)`
+    ]));
   }
 };

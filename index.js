@@ -12,6 +12,8 @@ const config = require('./config');
 const { loadPlugins } = require('./src/lib/loader');
 const { handleMessage } = require('./src/handler');
 const { ensureDataFiles } = require('./src/lib/db');
+const { getGroup } = require('./src/lib/groupSettings');
+const { box } = require('./src/lib/ui');
 
 async function start() {
   ensureDataFiles();
@@ -59,6 +61,30 @@ async function start() {
       await handleMessage(sock, msg, plugins);
     } catch (err) {
       console.error('Handler error:', err);
+    }
+  });
+
+  sock.ev.on('group-participants.update', async (update) => {
+    try {
+      const { id, participants, action } = update;
+      if (!['add', 'remove'].includes(action)) return;
+      const g = getGroup(id);
+      if (!g.welcome?.on) return;
+      for (const p of participants) {
+        const jid = typeof p === 'string' ? p : (p.id || p.phoneNumber || '');
+        const number = String(jid).replace(/@.*/, '');
+        if (action === 'add') {
+          const text = (g.welcome.text || 'Welcome @user to @group.')
+            .replace(/@user/g, `@${number}`)
+            .replace(/@group/g, (await sock.groupMetadata(id).catch(() => ({ subject: 'this group' }))).subject || 'this group');
+          await sock.sendMessage(id, { text: box('Welcome', [text]), mentions: [jid] });
+        } else {
+          const text = `@${number} left the group.`;
+          await sock.sendMessage(id, { text: box('Goodbye', [text]), mentions: [jid] });
+        }
+      }
+    } catch (err) {
+      console.error('group-participants.update error:', err.message);
     }
   });
 

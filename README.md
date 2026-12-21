@@ -1,18 +1,19 @@
 # RxNzzz
 
-A WhatsApp bot built with Node.js and Baileys. Commands are loaded from the `plugins/` folder, so adding a feature is mostly a matter of adding a file.
+A WhatsApp bot built with Node.js and Baileys. Commands are loaded from the `plugins/` folder.
 
 ## Features
 
-- **Downloader** — TikTok, YouTube MP3/MP4, or a direct URL (`.dl`, `.tiktok`, `.ytmp3`, `.ytmp4`)
+- **Downloader** — TikTok, YouTube MP3/MP4, direct URL (`.dl`, `.tiktok`, `.ytmp3`, `.ytmp4`, `.play`)
 - **User info** — your profile or someone else's (`.me`, `.userinfo`)
 - **Games** — math, quiz, rock-paper-scissors (`.game`, `.suit`)
 - **Group tools** — open/close, tagall/hidetag, kick/add/promote/demote, invite link, name/description (`.group`)
 - **Plugin system** — install plugins from WhatsApp by sending a `.js` file
 - **Web search** — DuckDuckGo via Playwright (`.search`)
-- **Menu** — command list (`.menu`)
+- **Menu** — boxed command list (`.menu` / `.help`)
 - **OSINT** — IP, GitHub user, WHOIS/RDAP, DNS, HTTP headers (`.osint`)
 - **Stalker** — public profile lookup for TikTok, Instagram, YouTube, GitHub, X (`.stalk`)
+- **Tools** — sticker, video sticker, to image, to mp3, QR generate, QR/QRIS leak (`.sticker`, `.soundstc`, `.toimg`, `.tomp3`, `.qr`, `.qrleak`)
 - **Roles** — `admin` and `user` (`.setrole`, `.listrole`)
 - **Bot info** — runtime and status (`.infobot`)
 - **Store** — simple script/item catalog, private chat only (`.store`)
@@ -34,10 +35,15 @@ npm install
 npx playwright install chromium
 ```
 
-4. Edit `config.js`:
+4. Install `ffmpeg` (needed for sticker/video/audio conversion):
+
+```bash
+sudo apt install ffmpeg
+```
+
+5. Edit `config.js`:
 - `ownerNumber` — your number (format `628...`, no `+` or spaces)
-- `prefix` — default command prefix (can be changed later from chat)
-- `botName` — defaults to `RxNzzz`
+- `prefix` — default command prefix
 
 ## Run
 
@@ -49,24 +55,25 @@ Scan the QR code in the terminal with WhatsApp.
 
 ## Commands
 
-- `.menu` — show commands
+- `.help` / `.menu` — show commands
+- `.help <command>` — command details
 - `.infobot` — bot status
-- `.me` — your profile
-- `.userinfo @tag` — another user's profile
-- `.tiktok <url>` — download TikTok media
-- `.ytmp3 <url>` / `.ytmp4 <url>` — download YouTube audio/video
+- `.me` / `.userinfo` — user info
+- `.tiktok <url>` / `.ytmp3 <url>` / `.ytmp4 <url>` / `.play <query>`
+- `.sticker` (reply image/video) — make sticker
+- `.soundstc` (reply video) — make animated video sticker
+- `.toimg` (reply sticker) — sticker to image
+- `.tomp3` (reply video) — video to audio
+- `.qr <text>` — generate QR
+- `.qrleak` (reply QR/QRIS image) — read QR and extract QRIS data
 - `.search <query>` — web search
-- `.osint ip 8.8.8.8` — IP lookup
-- `.osint dns google.com` — DNS lookup
-- `.osint header https://example.com` — HTTP headers
-- `.stalk tt <username>` — TikTok profile (photo + public data)
-- `.stalk ig <username>` — Instagram profile (photo + public data)
-- `.stalk yt <@channel>` — YouTube channel
-- `.stalk gh <username>` — GitHub profile
-- `.stalk x <username>` — X/Twitter (best effort)
-- `.game math` / `.game quiz` / `.suit rock` — games
-- `.group tagall` — group tools (group admins)
-- `.store list` — store (private chat)
+- `.osint ip/gh/whois/dns/header <target>`
+- `.stalk tt/ig/yt/gh/x <username>`
+- `.game math|quiz` / `.suit rock|paper|scissors`
+- `.group open/close/tagall/hidetag/kick/add/promote/demote/link/revoke/setname/setdesc`
+- `.store list/detail/buy/add/del` (private chat)
+- `.setprefix <prefix>` (owner)
+- `.plugin list/info/del` (owner)
 
 ## Installing a plugin from WhatsApp
 
@@ -77,32 +84,17 @@ Scan the QR code in the terminal with WhatsApp.
 @plugin myplugin
 ```
 
-3. The bot saves it to `plugins/myplugin.js` and reloads plugins.
-4. Run it with:
+3. Run it with:
 
 ```text
 .plugin_myplugin
 ```
 
-You can also call the command name defined inside the plugin (for example `.myplugin`).
+or the command name defined inside the plugin.
 
 Only the owner/admin can install plugins from chat.
 
-## Changing the prefix
-
-```text
-.setprefix !
-```
-
-Check the current prefix:
-
-```text
-.prefix
-```
-
 ## Plugin format
-
-Create a `.js` file in `plugins/`:
 
 ```js
 module.exports = {
@@ -117,16 +109,10 @@ module.exports = {
 };
 ```
 
-Reload plugins without restarting (admin):
-
-```text
-.reload
-```
-
 ## Notes
 
-- Downloaders, stalkers, and search rely on public sources. If a platform changes or blocks access, the related plugin may need an update.
-- Instagram/X lookups are best-effort because public access is limited.
-- Installing plugins from chat runs code on your machine. Keep that restricted to the owner/admin.
-- The `session/` folder keeps your WhatsApp login. Don't delete it unless you want to scan the QR again.
-- `database/*.json` stores users, store items, and settings.
+- Downloaders/stalkers/search depend on public sources and may break when platforms change.
+- Instagram/X lookups are best-effort.
+- `ffmpeg` is required for `.sticker` (video), `.soundstc`, `.toimg`, and `.tomp3`.
+- Installing plugins from chat runs code on your machine. Keep it owner/admin only.
+- `session/` stores the WhatsApp login. `database/` stores users, store items, and settings.

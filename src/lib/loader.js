@@ -2,11 +2,12 @@ const fs = require('fs');
 const path = require('path');
 
 function loadPlugins(dir) {
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+  const baseDir = path.isAbsolute(dir) ? dir : path.resolve(process.cwd(), dir);
+  if (!fs.existsSync(baseDir)) fs.mkdirSync(baseDir, { recursive: true });
+  const files = fs.readdirSync(baseDir).filter((f) => f.endsWith('.js'));
   const plugins = [];
   for (const file of files) {
-    const full = path.join(dir, file);
+    const full = path.join(baseDir, file);
     try {
       delete require.cache[require.resolve(full)];
       const mod = require(full);
