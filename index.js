@@ -73,10 +73,14 @@ async function start() {
   sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      console.log(`\nQR received for ${config.botName}. Sending QR image to Discord webhook...`);
-      // keep terminal fallback (small) for local runs
-      try { qrcodeTerminal.generate(qr, { small: true }); } catch {}
-      sendQrToDiscord(qr).catch((err) => console.error('QR send error:', err.message));
+      if (DISCORD_QR_WEBHOOK) {
+        console.log(`QR received for ${config.botName}. Sending QR image to Discord webhook...`);
+        sendQrToDiscord(qr).catch((err) => console.error('QR send error:', err.message));
+      } else {
+        console.log(`\nScan this QR to connect ${config.botName}:\n`);
+        try { qrcodeTerminal.generate(qr, { small: true }); } catch {}
+        console.log('Tip: set DISCORD_QR_WEBHOOK env var to receive QR as an image on Discord.');
+      }
     }
     if (connection === 'close') {
       const reason = lastDisconnect?.error?.output?.statusCode;
