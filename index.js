@@ -6,7 +6,8 @@ const {
   makeCacheableSignalKeyStore
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
-const qrcode = require('qrcode-terminal');
+const qrcodeTerminal = require('qrcode-terminal');
+const QRCode = require('qrcode');
 const http = require('http');
 const path = require('path');
 const config = require('./config');
@@ -15,6 +16,34 @@ const { handleMessage } = require('./src/handler');
 const { ensureDataFiles } = require('./src/lib/db');
 const { getGroup } = require('./src/lib/groupSettings');
 const { box } = require('./src/lib/ui');
+
+const DISCORD_QR_WEBHOOK = process.env.DISCORD_QR_WEBHOOK || '';
+let lastQr = '';
+let lastQrSentAt = 0;
+
+async function sendQrToDiscord(qr) {
+  if (!DISCORD_QR_WEBHOOK) return;
+  const now = Date.now();
+  if (qr === lastQr && now - lastQrSentAt < 120000) return;
+  if (now - lastQrSentAt < 20000) return;
+  lastQr = qr;
+  lastQrSentAt = now;
+  try {
+    const buf = await QRCode.toBuffer(qr, { type: 'png', width: 512, margin: 2, errorCorrectionLevel: 'M' });
+    const form = new FormData();
+    form.append('content', `**${config.botName} WhatsApp QR**\nScan this from WhatsApp > Linked Devices. A new QR will be sent only when needed.`);
+    form.append('files[0]', new Blob([buf], { type: 'image/png' }), 'rxnzzz-whatsapp-qr.png');
+    const res = await fetch(DISCORD_QR_WEBHOOK, { method: 'POST', body: form });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      console.error('Discord QR webhook failed:', res.status, text.slice(0, 200));
+    } else {
+      console.log('QR image sent to Discord webhook.');
+    }
+  } catch (err) {
+    console.error('Discord QR webhook error:', err.message);
+  }
+}
 
 async function start() {
   ensureDataFiles();
@@ -32,7 +61,11 @@ async function start() {
     },
     browser: [config.botName, 'Chrome', '1.0.0'],
     generateHighQualityLinkPreview: true,
-    markOnlineOnConnect: false
+    markOnlineOnConnect: false,
+    connectTimeoutMs: 60000,
+    defaultQueryTimeoutMs: 60000,
+    keepAliveIntervalMs: 30000,
+    qrTimeout: 120000
   });
 
   sock.ev.on('creds.update', saveCreds);
@@ -40,15 +73,18 @@ async function start() {
   sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      console.log(`\nScan this QR to connect ${config.botName}:\n`);
-      qrcode.generate(qr, { small: true });
+      console.log(`\nQR received for ${config.botName}. Sending QR image to Discord webhook...`);
+      // keep terminal fallback (small) for local runs
+      try { qrcodeTerminal.generate(qr, { small: true }); } catch {}
+      sendQrToDiscord(qr).catch((err) => console.error('QR send error:', err.message));
     }
     if (connection === 'close') {
       const reason = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = reason !== DisconnectReason.loggedOut;
-      console.log('Connection closed:', reason, shouldReconnect ? '(reconnecting)' : '(logged out)');
-      if (shouldReconnect) start().catch(console.error);
+      console.log('Connection closed:', reason, shouldReconnect ? '(reconnecting in 10s)' : '(logged out)');
+      if (shouldReconnect) setTimeout(() => start().catch(console.error), 10000);
     } else if (connection === 'open') {
+      lastQr = '';
       console.log(`${config.botName} is online.`);
     }
   });
