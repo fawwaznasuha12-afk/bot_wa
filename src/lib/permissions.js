@@ -2,7 +2,10 @@ const config = require('../../config');
 const { getUser, setUser } = require('./db');
 
 function normalizeNumber(jidOrNumber = '') {
-  return String(jidOrNumber).replace(/[^0-9]/g, '');
+  let num = String(jidOrNumber || '').replace(/@.*/, '').replace(/[^0-9]/g, '');
+  // common local format: 08xxxx -> 628xxxx
+  if (num.startsWith('0')) num = '62' + num.slice(1);
+  return num;
 }
 
 function isOwner(sender) {

@@ -21,16 +21,18 @@ function parseCommand(body, prefix) {
 async function handleMessage(sock, msg, plugins) {
   const m = serialize(sock, msg);
   if (msg.key?.fromMe) return;
+  if (m.body) console.log('[MSG]', { from: m.from, sender: m.sender, senderNumber: m.senderNumber, isGroup: m.isGroup, body: m.body.slice(0, 80) });
 
-  const existing = getUser(m.sender, { role: config.defaultRole || 'user', name: m.pushName });
-  if (m.pushName && existing.name !== m.pushName) setUser(m.sender, { name: m.pushName });
+  const senderId = m.senderNumberJid || m.sender;
+  const existing = getUser(senderId, { role: config.defaultRole || 'user', name: m.pushName });
+  if (m.pushName && existing.name !== m.pushName) setUser(senderId, { name: m.pushName });
 
   const prefix = settings.getPrefix();
 
   // AFK: clear when sender speaks
-  const myAfk = getAfk(m.sender);
+  const myAfk = getAfk(senderId);
   if (myAfk) {
-    clearAfk(m.sender);
+    clearAfk(senderId);
     await sock.sendMessage(m.from, { text: box('AFK', [`Welcome back, ${m.pushName || 'friend'}.`, 'Your AFK status was removed.']) }, { quoted: msg });
   }
 
@@ -53,8 +55,8 @@ async function handleMessage(sock, msg, plugins) {
     if (g.antilink?.on) {
       const hasLink = /(https?:\/\/|chat\.whatsapp\.com\/|wa\.me\/|t\.me\/|instagram\.com\/|tiktok\.com\/)/i.test(m.body);
       if (hasLink) {
-        const admin = await isGroupAdmin(sock, m.from, m.sender);
-        const owner = isOwner(m.sender);
+        const admin = await isGroupAdmin(sock, m.from, m.sender) || await isGroupAdmin(sock, m.from, senderId);
+        const owner = isOwner(senderId) || isOwner(m.sender);
         if (!admin && !owner) {
           try { await sock.sendMessage(m.from, { delete: msg.key }); } catch {}
           await sock.sendMessage(m.from, { text: box('Anti-Link', [`Links are not allowed in this group.`, `User: @${m.sender.replace(/@.*/, '')}`]), mentions: [m.sender] });
@@ -83,7 +85,7 @@ async function handleMessage(sock, msg, plugins) {
   // @plugin <name> : save a plugin from a replied JS document (admin/owner)
   const mentionMatch = m.body.match(/^@plugin\s+([a-z0-9_-]+)$/i);
   if (mentionMatch) {
-    if (!hasRole(m.sender, 'admin', m.pushName)) {
+    if (!hasRole(senderId, 'admin', m.pushName)) {
       await sock.sendMessage(m.from, { text: box('Access Denied', ['This action is for the owner only.', `Type ${prefix}menu to see available commands.`]) }, { quoted: msg });
       return;
     }
@@ -158,7 +160,7 @@ async function handleMessage(sock, msg, plugins) {
   });
   if (!plugin) return;
 
-  const role = getRole(m.sender, m.pushName);
+  const role = getRole(senderId, m.pushName);
   const requiredRole = plugin.role || 'user';
   if (!hasRole(m.sender, requiredRole, m.pushName)) {
     await sock.sendMessage(m.from, { text: box('Access Denied', ['This command is for the owner only.', `Type ${prefix}menu to see available commands.`]) }, { quoted: msg });
@@ -174,8 +176,8 @@ async function handleMessage(sock, msg, plugins) {
     return;
   }
   if (plugin.groupAdminOnly && m.isGroup) {
-    const admin = await isGroupAdmin(sock, m.from, m.sender);
-    const owner = isOwner(m.sender);
+    const admin = await isGroupAdmin(sock, m.from, m.sender) || await isGroupAdmin(sock, m.from, senderId);
+    const owner = isOwner(senderId) || isOwner(m.sender);
     if (!admin && !owner) {
       await sock.sendMessage(m.from, { text: box('Access Denied', ['This command is for group admins only.', `Type ${prefix}menu to see available commands.`]) }, { quoted: msg });
       return;
