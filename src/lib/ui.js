@@ -10,14 +10,7 @@ function box(title, content = []) {
 }
 
 function section(title, items = []) {
-  const out = [`*╭──❒ ${title} ❒───⊷*`];
-  out.push('│╭──────────✠──❀');
-  items.forEach((item, i) => {
-    out.push(`││ *${i + 1}.* ${item}`);
-  });
-  out.push('│╰──────────✠──❀');
-  out.push('╰──────────────⊷');
-  return out.join('\n');
+  return box(title, items.map((item, i) => `${i + 1}. ${item}`));
 }
 
 module.exports = { box, section };
