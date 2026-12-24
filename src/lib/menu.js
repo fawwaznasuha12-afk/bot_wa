@@ -1,7 +1,6 @@
-const path = require('path');
-const fs = require('fs');
 const { DB_DIR, read } = require('./store');
 const { box } = require('./ui');
+const path = require('path');
 
 const STORE_FILE = path.join(DB_DIR, 'store-v2.json');
 const DEFAULT_STORE = { scripts: [], data: [] };
@@ -13,69 +12,38 @@ function readStore() {
   return db;
 }
 
-function categoryLabel(cat) {
-  const labels = {
-    main: 'INFO',
-    downloader: 'DOWNLOAD & MUSIC',
-    tools: 'TOOLS',
-    group: 'GROUP MANAGEMENT',
-    game: 'GAMES',
-    search: 'SEARCH',
-    osint: 'OSINT & STALKER',
-    store: 'STORE',
-    owner: 'OWNER',
-    other: 'OTHER'
-  };
-  return labels[cat] || cat.toUpperCase();
-}
-
 function buildMenu({ config, plugins, prefix, role, pushName }) {
-  const byCat = {};
-  for (const p of plugins) {
-    if (p.category === 'hidden') continue;
-    const cat = p.category || 'other';
-    if (!byCat[cat]) byCat[cat] = [];
-    byCat[cat].push(p);
-  }
-  const order = ['main', 'downloader', 'tools', 'group', 'game', 'search', 'osint', 'store', 'owner', 'other'];
-  const cats = Object.keys(byCat).sort((a, b) => {
-    const ia = order.indexOf(a); const ib = order.indexOf(b);
-    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
-  });
+  const list = (plugins || [])
+    .filter((p) => p.category !== 'hidden')
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
-  const blocks = [
-    box(config.botName, [
-      `Hi, ${pushName || 'there'}`,
-      `Role: ${role}`,
-      `Prefix: ${prefix}`
-    ])
+  const lines = [
+    `Hi, ${pushName || 'there'}`,
+    `Role: ${role}`,
+    `Prefix: ${prefix}`,
+    `Commands: ${list.length}`,
+    '',
+    'Commands:',
   ];
 
-  for (const cat of cats) {
-    const items = byCat[cat].map((p) => {
-      const names = [p.name, ...(p.alias || [])].map((n) => `${prefix}${n}`).join('/');
-      return names;
-    });
-    blocks.push('\n' + section(categoryLabel(cat), items));
-  }
+  list.forEach((p, i) => {
+    const names = [p.name, ...(p.alias || [])].map((n) => `${prefix}${n}`).join(' / ');
+    lines.push(`${i + 1}. ${names}`);
+  });
 
   const store = readStore();
-  blocks.push(section('STORE', [
-    `Total: ${store.scripts.length} script${store.scripts.length !== 1 ? 's' : ''} | ${store.data.length} data item${store.data.length !== 1 ? 's' : ''}`,
-    `${prefix}store list | ${prefix}store buy <id> | ${prefix}store add <type>|<name>|<price>|<desc>`
-  ]));
+  lines.push('');
+  lines.push('Store:');
+  lines.push(`Scripts: ${store.scripts.length} | Data: ${store.data.length}`);
+  lines.push(`Use ${prefix}store list`);
 
-  blocks.push(section('PLUGINS', [
-    `Send a .js file, then reply: @plugin <name>`,
-    `Run: ${prefix}plugin_<name>`,
-    `Manage: ${prefix}plugin list/del/info`
-  ]));
+  lines.push('');
+  lines.push('Plugin (your own):');
+  lines.push(`Reply to a .js file with @plugin <name>`);
+  lines.push(`Run: ${prefix}plugin_<name>`);
+  lines.push(`Manage: ${prefix}plugin list`);
 
-  return blocks.join('\n\n');
+  return box(config.botName, lines);
 }
 
-function section(title, items = []) {
-  return box(title, items.map((item, i) => `${i + 1}. ${item}`));
-}
-
-module.exports = { buildMenu, readStore, section };
+module.exports = { buildMenu, readStore };

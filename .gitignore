@@ -6,3 +6,5 @@ session/
 database/
 
 implementasi.txt
+user_plugins/*
+!user_plugins/.gitkeep

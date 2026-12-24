@@ -26,4 +26,3 @@ module.exports = {
   // default role for new users: 'user' | 'admin'
   defaultRole: process.env.DEFAULT_ROLE || 'user'
 };
-

@@ -111,7 +111,7 @@ async function start(existingPlugins) {
   }
 
   ensureDataFiles();
-  const plugins = existingPlugins || loadPlugins(path.join(__dirname, 'plugins'));
+  const plugins = existingPlugins || loadPlugins(path.join(__dirname, 'user_plugins'));
   const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, config.sessionName));
   const { version } = await fetchLatestBaileysVersion();
 
@@ -238,7 +238,7 @@ async function start(existingPlugins) {
   });
 
   sock.reloadPlugins = () => {
-    const fresh = loadPlugins(path.join(__dirname, 'plugins'));
+    const fresh = loadPlugins(path.join(__dirname, 'user_plugins'));
     plugins.length = 0;
     plugins.push(...fresh);
     return fresh.length;
@@ -290,7 +290,6 @@ async function shutdown(signal) {
   if (reconnectTimer) clearTimeout(reconnectTimer);
   try { flushAll(); } catch {}
   try { server.close(); } catch {}
-  try { require('./src/lib/rich').closeBrowser(); } catch {}
   try {
     if (activeSock) {
       activeSock.ev.removeAllListeners();

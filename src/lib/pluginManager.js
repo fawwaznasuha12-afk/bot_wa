@@ -27,7 +27,7 @@ function validatePluginCode(code) {
 }
 
 function pluginsDir() {
-  return path.join(__dirname, '../../plugins');
+  return path.join(__dirname, '../../user_plugins');
 }
 
 function audit(event, detail = {}) {
