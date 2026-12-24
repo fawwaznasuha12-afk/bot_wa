@@ -9,6 +9,7 @@ const pino = require('pino');
 const qrcodeTerminal = require('qrcode-terminal');
 const QRCode = require('qrcode');
 const http = require('http');
+const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const { loadPlugins } = require('./src/lib/loader');
@@ -245,6 +246,22 @@ async function start(existingPlugins) {
 
   return sock;
 }
+
+// Railway mounts one volume per service; keep JSON data on the session volume
+// when /app/database is not itself mounted.
+(function linkDatabaseToSessionVolume() {
+  const dbDir = path.join(__dirname, 'database');
+  const sessionDir = path.join(__dirname, config.sessionName);
+  if (fs.existsSync(dbDir) || !fs.existsSync(sessionDir)) return;
+  try {
+    const target = path.join(sessionDir, 'database');
+    fs.mkdirSync(target, { recursive: true });
+    fs.symlinkSync(target, dbDir, 'dir');
+    console.log('Database persisted on session volume:', target);
+  } catch (err) {
+    console.warn('Could not link database to session volume:', err.message);
+  }
+})();
 
 const PORT = process.env.PORT || 3000;
 const server = http.createServer((req, res) => {
