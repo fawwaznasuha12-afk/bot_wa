@@ -5,18 +5,10 @@ const pino = require('pino');
 
 const logger = pino({ level: 'silent' });
 
-function extractQuoted(msg) {
-  const ctx = msg.message?.extendedTextMessage?.contextInfo
-    || msg.message?.imageMessage?.contextInfo
-    || msg.message?.videoMessage?.contextInfo
-    || {};
-  return { ctx, quoted: ctx.quotedMessage || null };
-}
-
 function pickViewOnce(message) {
   const m = unwrap(message);
   for (const [field, type] of [['imageMessage', 'image'], ['videoMessage', 'video']]) {
-    if (m[field]) return { message: m[field], type };
+    if (m[field]) return { message: m[field], type, field };
   }
   return null;
 }
@@ -28,52 +20,76 @@ module.exports = {
   desc: 'Reveal a view-once image/video',
   usage: '.vv (reply to a view-once image/video)',
   async execute(ctx) {
-    const msg = ctx.msg;
-    const { ctx: qctx, quoted } = extractQuoted(msg);
-    if (!quoted) return ctx.reply(box('View Once', [`Reply to a view-once image/video with ${ctx.prefix}vv`]));
+    const quoted = ctx.m.quoted;
+    const quotedMsg = quoted?.message || null;
 
-    const quotedKey = qctx.stanzaId ? {
-      remoteJid: msg.key?.remoteJid,
-      id: qctx.stanzaId,
-      participant: qctx.participant,
+    // Also allow direct caption on the view-once message itself (rare)
+    const candidate = quotedMsg || ctx.msg.message;
+    const local = pickViewOnce(candidate);
+    if (!local) {
+      return ctx.reply(box('View Once', [`Reply to a view-once image/video with ${ctx.prefix}vv`]));
+    }
+
+    const quotedKey = quoted?.key?.id ? {
+      remoteJid: quoted.key.remoteJid || ctx.from,
+      id: quoted.key.id,
+      participant: quoted.key.participant || quoted.sender || undefined,
       fromMe: false
     } : null;
-
-    const local = pickViewOnce(quoted);
-    if (!local) {
-      return ctx.reply(box('View Once', ['The replied message is not a view-once image/video.']));
-    }
 
     await ctx.react('⏳');
     try {
       let media;
-      if (local.message.mediaKey) {
-        media = await downloadMediaFallback(local.message, local.type);
-      } else if (quotedKey) {
-        const quotedObj = { key: quotedKey, message: quoted };
-        media = await downloadMediaMessage(quotedObj, 'buffer', {}, {
-          logger,
-          reuploadRequest: (m) => ctx.sock.updateMediaMessage(m)
-        });
-      } else {
-        throw new Error('This view-once message does not contain a media key. Ask the sender to resend it.');
+
+      // 1) Direct download when media key is present
+      if (local.message?.mediaKey) {
+        try {
+          media = await downloadMediaFallback(local.message, local.type);
+        } catch (_) {
+          media = null;
+        }
       }
 
-      if (!media) throw new Error('Failed to download the media.');
+      // 2) Reupload request via Baileys (works when quoted stub has no media key)
+      if (!media && quotedKey) {
+        const quotedObj = { key: quotedKey, message: quotedMsg || candidate };
+        try {
+          media = await downloadMediaMessage(quotedObj, 'buffer', {}, {
+            logger,
+            reuploadRequest: (m) => ctx.sock.updateMediaMessage(m)
+          });
+        } catch (_) {
+          media = null;
+        }
+      }
+
+      // 3) Try updateMediaMessage then plain download
+      if (!media && quotedKey && typeof ctx.sock.updateMediaMessage === 'function') {
+        try {
+          const quotedObj = { key: quotedKey, message: quotedMsg || candidate };
+          const updated = await ctx.sock.updateMediaMessage(quotedObj);
+          const updatedMsg = updated?.message || updated;
+          const found = pickViewOnce(updatedMsg);
+          if (found?.message?.mediaKey) {
+            media = await downloadMediaFallback(found.message, found.type);
+          }
+        } catch (_) {
+          media = null;
+        }
+      }
+
+      if (!media) {
+        throw new Error('This view-once message does not contain a media key on this session. Ask the sender to resend it, or make sure the bot received the message while it was online.');
+      }
+
       if (!Buffer.isBuffer(media)) media = Buffer.from(media);
-      if (local.type === 'image') await ctx.send({ image: media, caption: 'View-once image revealed.' });
-      else await ctx.send({ video: media, caption: 'View-once video revealed.' });
+      const caption = local.type === 'image' ? 'View-once image revealed.' : 'View-once video revealed.';
+      if (local.type === 'image') await ctx.send({ image: media, caption });
+      else await ctx.send({ video: media, caption, mimetype: local.message?.mimetype || 'video/mp4' });
       await ctx.react('✅');
     } catch (err) {
       await ctx.react('❌');
-      const msgText = String(err.message || err);
-      const hint = /empty media key|Cannot derive from empty media key/i.test(msgText)
-        ? [
-            'This view-once message does not contain a media key on this device.',
-            'Ask the sender to resend it, or open/reply to the message from the same WhatsApp session that received it.',
-          ]
-        : [msgText];
-      await ctx.reply(box('View Once Failed', hint));
+      await ctx.reply(box('View Once Failed', [String(err.message || err)]));
     }
   }
 };
