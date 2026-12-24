@@ -149,13 +149,13 @@ module.exports = {
     let sub = map[ctx.command] || (ctx.args[0] || '').toLowerCase();
     let target = map[ctx.command] ? ctx.text.trim() : ctx.args.slice(1).join(' ').trim();
 
-    if (!map[ctx.command] && !target && ctx.args[0] && /^https?:\\/\\//i.test(ctx.args[0])) {
+    if (!map[ctx.command] && !target && ctx.args[0] && /^https?:\/\//i.test(ctx.args[0])) {
       const u = ctx.args[0];
-      if (/tiktok\\.com/i.test(u)) { sub = 'tt'; target = u.split('@').pop().split(/[/?]/)[0]; }
-      else if (/instagram\\.com/i.test(u)) { sub = 'ig'; target = u.split('instagram.com/').pop().split(/[/?]/)[0]; }
-      else if (/youtube\\.com|youtu\\.be/i.test(u)) { sub = 'yt'; target = u; }
-      else if (/github\\.com/i.test(u)) { sub = 'gh'; target = u.split('github.com/').pop().split(/[/?]/)[0]; }
-      else if (/x\\.com|twitter\\.com/i.test(u)) { sub = 'x'; target = u.split('/').filter(Boolean).pop(); }
+      if (/tiktok\.com/i.test(u)) { sub = 'tt'; target = u.split('@').pop().split(/[/?]/)[0]; }
+      else if (/instagram\.com/i.test(u)) { sub = 'ig'; target = u.split('instagram.com/').pop().split(/[/?]/)[0]; }
+      else if (/youtube\.com|youtu\.be/i.test(u)) { sub = 'yt'; target = u; }
+      else if (/github\.com/i.test(u)) { sub = 'gh'; target = u.split('github.com/').pop().split(/[/?]/)[0]; }
+      else if (/x\.com|twitter\.com/i.test(u)) { sub = 'x'; target = u.split('/').filter(Boolean).pop(); }
     }
 
     if (!['tt', 'tiktok', 'ig', 'instagram', 'yt', 'youtube', 'gh', 'github', 'x', 'twitter', 'threads', 'pinterest', 'roblox'].includes(sub)) {

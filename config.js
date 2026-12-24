@@ -15,7 +15,7 @@ function parseOwnerNumbers(value) {
 module.exports = {
   botName: process.env.BOT_NAME || 'RxNzzz',
   ownerName: process.env.OWNER_NAME || 'Owner',
-  // Set OWNER_NUMBER in Railway/host env (e.g. 62xxxxxxxxxx). Do not hardcode in public repo.
+  // Set OWNER_NUMBER in Railway/host env (international format, e.g. 62xxxxxxxxxx). Never hardcode in the public repo.
   ownerNumber: parseOwnerNumbers(process.env.OWNER_NUMBER),
   prefix: process.env.BOT_PREFIX || '.',
   sessionName: process.env.SESSION_NAME || 'session',
