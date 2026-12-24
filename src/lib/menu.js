@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const { DB_DIR, read } = require('./store');
+const { box } = require('./ui');
 
 const STORE_FILE = path.join(DB_DIR, 'store-v2.json');
 const DEFAULT_STORE = { scripts: [], data: [] };
@@ -43,12 +44,12 @@ function buildMenu({ config, plugins, prefix, role, pushName }) {
   });
 
   const blocks = [
-    [`*╭──❒ ${config.botName} ❒───⊷*`],
-    [`│  Hi, ${pushName || 'there'}`],
-    [`│  Role: ${role}`],
-    [`│  Prefix: ${prefix}`],
-    ['╰──────────────⊷']
-  ].join('\n');
+    box(config.botName, [
+      `Hi, ${pushName || 'there'}`,
+      `Role: ${role}`,
+      `Prefix: ${prefix}`
+    ])
+  ];
 
   for (const cat of cats) {
     const items = byCat[cat].map((p) => {
@@ -59,27 +60,22 @@ function buildMenu({ config, plugins, prefix, role, pushName }) {
   }
 
   const store = readStore();
-  blocks.push('\n' + section('STORE', [
+  blocks.push(section('STORE', [
     `Total: ${store.scripts.length} script${store.scripts.length !== 1 ? 's' : ''} | ${store.data.length} data item${store.data.length !== 1 ? 's' : ''}`,
     `${prefix}store list | ${prefix}store buy <id> | ${prefix}store add <type>|<name>|<price>|<desc>`
   ]));
 
-  return [blocks, section('PLUGINS', [
+  blocks.push(section('PLUGINS', [
     `Send a .js file, then reply: @plugin <name>`,
     `Run: ${prefix}plugin_<name>`,
     `Manage: ${prefix}plugin list/del/info`
-  ])].join('\n\n');
+  ]));
+
+  return blocks.join('\n\n');
 }
 
 function section(title, items = []) {
-  const out = [`*╭──❒ ${title} ❒───⊷*`];
-  out.push('│╭──────────✠──❀');
-  items.forEach((item, i) => {
-    out.push(`││ *${i + 1}.* ${item}`);
-  });
-  out.push('│╰──────────✠──❀');
-  out.push('╰──────────────⊷');
-  return out.join('\n');
+  return box(title, items.map((item, i) => `${i + 1}. ${item}`));
 }
 
 module.exports = { buildMenu, readStore, section };
