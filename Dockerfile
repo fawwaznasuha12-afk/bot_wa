@@ -1,10 +1,13 @@
 FROM node:20-bookworm-slim
 
-# ffmpeg for sticker/audio/video features, chromium for playwright scrapers
+ENV DEBIAN_FRONTEND=noninteractive
+
+# ffmpeg for sticker/audio/video, and the system libraries Chromium needs
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     ca-certificates \
     fonts-liberation \
+    fonts-dejavu-core \
     libasound2 \
     libatk-bridge2.0-0 \
     libatk1.0-0 \
@@ -21,25 +24,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxkbcommon0 \
     libxrandr2 \
     xdg-utils \
-  && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-COPY package*.json ./
-RUN npm install --legacy-peer-deps --omit=dev
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --legacy-peer-deps
 
-# Playwright browser (optional for .search/scrapers that use playwright)
+# Playwright Chromium for .search and the rich HTML cards (.menu/.store/.me)
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN npx playwright install chromium || true
+RUN npx playwright install chromium
 
 COPY . .
 
 ENV NODE_ENV=production
 ENV PORT=3000
-# Persist session/ and database/ on a volume so deploys do not log the bot out
-VOLUME ["/app/session", "/app/database"]
 
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["node", "index.js"]

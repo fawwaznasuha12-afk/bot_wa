@@ -1,7 +1,8 @@
 node_modules
 .git
+.gitignore
 session
 database
 npm-debug.log
-Dockerfile
-.dockerignore
+.env
+implementasi.txt
