@@ -85,25 +85,30 @@ function jidToNumber(jid = '') {
   return num;
 }
 
+function pickPhoneJid(...values) {
+  for (const v of values) {
+    const s = String(v || '');
+    if (s.endsWith('@s.whatsapp.net')) return s;
+  }
+  return '';
+}
+
 function serialize(sock, msg) {
   const remote = msg.key.remoteJid || '';
   const remoteAlt = msg.key.remoteJidAlt || '';
-  // Always reply to the actual chat JID (better delivery). Use alt only for number resolution.
+  // Always reply to the actual chat JID (better delivery). Use alt fields only for number resolution.
   const from = remote;
   const isGroup = from.endsWith('@g.us') || remoteAlt.endsWith('@g.us');
 
   const participant = msg.key.participant || msg.participant || '';
   const participantAlt = msg.key.participantAlt || '';
+  const senderPn = msg.key.senderPn || msg.key.participantPn || '';
   let sender = isGroup ? (participant || participantAlt || remote) : (remoteAlt.endsWith('@s.whatsapp.net') ? remoteAlt : remote);
 
   // Resolve a phone-number JID for permissions/owner checks when available.
-  let senderNumberJid = sender;
-  if (String(sender).endsWith('@lid')) {
-    if (participantAlt && participantAlt.endsWith('@s.whatsapp.net')) senderNumberJid = participantAlt;
-    else if (remoteAlt && remoteAlt.endsWith('@s.whatsapp.net')) senderNumberJid = remoteAlt;
-  } else if (remoteAlt && remoteAlt.endsWith('@s.whatsapp.net') && !isGroup) {
-    senderNumberJid = remoteAlt;
-  }
+  let senderNumberJid = pickPhoneJid(senderPn, participantAlt, remoteAlt, sender);
+  if (!senderNumberJid && !String(sender).endsWith('@lid')) senderNumberJid = sender;
+  if (!senderNumberJid) senderNumberJid = sender;
 
   const pushName = msg.pushName || '';
   const body = getText(msg).trim();

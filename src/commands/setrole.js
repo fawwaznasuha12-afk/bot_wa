@@ -10,12 +10,13 @@ module.exports = {
   usage: '.setrole @tag admin',
   role: 'admin',
   async execute(ctx) {
-    const mentioned = ctx.m.mentioned || [];
+    const mentioned = ctx.m.mentioned || (ctx.m.msg?.contextInfo?.mentionedJid) || [];
     let target = mentioned[0] || ctx.m.quoted?.key?.participant || ctx.m.quoted?.key?.remoteJid;
     const roleArg = (ctx.args.find((a) => ['admin', 'user'].includes(a.toLowerCase())) || '').toLowerCase();
 
     if (!target && ctx.args[0]) {
-      const n = ctx.args[0].replace(/[^0-9]/g, '');
+      let n = ctx.args[0].replace(/[^0-9]/g, '');
+      if (n.startsWith('0')) n = '62' + n.slice(1);
       if (n && n.length > 5) target = n + '@s.whatsapp.net';
     }
     if (!target || !roleArg) return ctx.reply(box('Set Role', [`Usage: ${ctx.prefix}setrole @tag admin`, `Or: ${ctx.prefix}setrole 628xxx user`]));

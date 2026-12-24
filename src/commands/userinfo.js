@@ -13,7 +13,8 @@ module.exports = {
     const mentioned = ctx.m.mentioned || (ctx.m.msg?.contextInfo?.mentionedJid) || [];
     if (!target && mentioned.length) target = mentioned[0];
     if (!target && ctx.args[0]) {
-      const n = ctx.args[0].replace(/[^0-9]/g, '');
+      let n = ctx.args[0].replace(/[^0-9]/g, '');
+      if (n.startsWith('0')) n = '62' + n.slice(1);
       if (n) target = n + '@s.whatsapp.net';
     }
     if (!target) target = ctx.sender;
