@@ -8,7 +8,7 @@ module.exports = {
   usage: '.getpp [@tag|number|group]',
   async execute(ctx) {
     let target = ctx.m.quoted?.key?.participant || ctx.m.quoted?.key?.remoteJid;
-    const mentioned = ctx.msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+    const mentioned = ctx.m.mentioned || [];
     if (!target && mentioned.length) target = mentioned[0];
     const arg = (ctx.args[0] || '').toLowerCase();
 

@@ -10,7 +10,7 @@ module.exports = {
   usage: '.setrole @tag admin',
   role: 'admin',
   async execute(ctx) {
-    const mentioned = ctx.msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+    const mentioned = ctx.m.mentioned || [];
     let target = mentioned[0] || ctx.m.quoted?.key?.participant || ctx.m.quoted?.key?.remoteJid;
     const roleArg = (ctx.args.find((a) => ['admin', 'user'].includes(a.toLowerCase())) || '').toLowerCase();
 

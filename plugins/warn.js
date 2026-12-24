@@ -12,7 +12,7 @@ module.exports = {
   groupOnly: true,
   groupAdminOnly: true,
   async execute(ctx) {
-    const mentioned = ctx.msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+    const mentioned = ctx.m.mentioned || [];
     let target = mentioned[0] || ctx.m.quoted?.key?.participant;
     if (!target && ctx.args[0]) {
       const n = ctx.args[0].replace(/[^0-9]/g, '');

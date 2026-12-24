@@ -15,11 +15,34 @@ const { loadPlugins } = require('./src/lib/loader');
 const { handleMessage } = require('./src/handler');
 const { ensureDataFiles } = require('./src/lib/db');
 const { getGroup } = require('./src/lib/groupSettings');
+const { getGroupMetadata, invalidateGroupMetadata } = require('./src/lib/groupMeta');
+const { TTLMap } = require('./src/lib/cache');
+const { flushAll } = require('./src/lib/store');
 const { box } = require('./src/lib/ui');
 
 const DISCORD_QR_WEBHOOK = process.env.DISCORD_QR_WEBHOOK || '';
+const RECONNECT_BASE_MS = 5000;
+const RECONNECT_MAX_MS = 60000;
+
 let lastQr = '';
 let lastQrSentAt = 0;
+let reconnectAttempts = 0;
+let reconnectTimer = null;
+let shuttingDown = false;
+let activeSock = null;
+let online = false;
+let onlineSince = null;
+const startedAtBoot = Date.now();
+
+// De-duplicate messages replayed by WhatsApp after a reconnect or retry.
+const seenMessages = new TTLMap(10 * 60 * 1000, 5000, 60000);
+// Recent message cache used to answer Baileys retry receipts.
+const recentMessages = new TTLMap(10 * 60 * 1000, 1000, 60000);
+const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
+
+function messageKey(msg) {
+  return `${msg.key?.remoteJid || ''}:${msg.key?.id || ''}`;
+}
 
 async function sendQrToDiscord(qr) {
   if (!DISCORD_QR_WEBHOOK) return;
@@ -45,19 +68,59 @@ async function sendQrToDiscord(qr) {
   }
 }
 
-async function start() {
+function scheduleReconnect(plugins) {
+  if (shuttingDown || reconnectTimer) return;
+  const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, Math.min(reconnectAttempts, 4)));
+  reconnectAttempts += 1;
+  console.log(`Reconnecting in ${Math.round(delay / 1000)}s (attempt ${reconnectAttempts})`);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    start(plugins).catch((err) => {
+      console.error('Reconnect failed:', err.message);
+      scheduleReconnect(plugins);
+    });
+  }, delay);
+  if (typeof reconnectTimer.unref === 'function') reconnectTimer.unref();
+}
+
+async function processUpsert(sock, plugins, upsert) {
+  const { messages = [], type } = upsert || {};
+  if (type !== 'notify') return;
+  for (const msg of messages) {
+    if (!msg?.message) continue;
+    if (msg.key?.remoteJid === 'status@broadcast') continue;
+    const key = messageKey(msg);
+    if (msg.key?.id) recentMessages.set(key, msg);
+    if (seenMessages.get(key)) continue;
+    seenMessages.set(key, true);
+    try {
+      await handleMessage(sock, msg, plugins);
+    } catch (err) {
+      console.error('Handler error:', err);
+    }
+  }
+}
+
+async function start(existingPlugins) {
+  if (shuttingDown) return null;
+  if (activeSock) {
+    try { activeSock.ev.removeAllListeners(); } catch {}
+    try { activeSock.end(new Error('replaced')); } catch {}
+    activeSock = null;
+  }
+
   ensureDataFiles();
-  const plugins = loadPlugins(path.join(__dirname, 'plugins'));
+  const plugins = existingPlugins || loadPlugins(path.join(__dirname, 'plugins'));
   const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, config.sessionName));
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
     version,
-    logger: pino({ level: 'silent' }),
+    logger,
     printQRInTerminal: false,
     auth: {
       creds: state.creds,
-      keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' }))
+      keys: makeCacheableSignalKeyStore(state.keys, logger)
     },
     browser: [config.botName, 'Chrome', '1.0.0'],
     generateHighQualityLinkPreview: true,
@@ -65,9 +128,25 @@ async function start() {
     connectTimeoutMs: 60000,
     defaultQueryTimeoutMs: 60000,
     keepAliveIntervalMs: 30000,
-    qrTimeout: 120000
+    qrTimeout: 120000,
+    cachedGroupMetadata: async (jid) => {
+      try {
+        return await getGroupMetadata(sock, jid);
+      } catch {
+        return undefined;
+      }
+    },
+    getMessage: async (key) => {
+      const cached = recentMessages.get(`${key?.remoteJid || ''}:${key?.id || ''}`);
+      return cached?.message || undefined;
+    },
+    getRecentMessage: async (key) => {
+      const cached = recentMessages.get(`${key?.remoteJid || ''}:${key?.id || ''}`);
+      return cached || undefined;
+    },
   });
 
+  activeSock = sock;
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', (update) => {
@@ -83,44 +162,72 @@ async function start() {
       }
     }
     if (connection === 'close') {
+      online = false;
       const reason = lastDisconnect?.error?.output?.statusCode;
-      const shouldReconnect = reason !== DisconnectReason.loggedOut;
-      console.log('Connection closed:', reason, shouldReconnect ? '(reconnecting in 10s)' : '(logged out)');
-      if (shouldReconnect) setTimeout(() => start().catch(console.error), 10000);
+      const loggedOut = reason === DisconnectReason.loggedOut;
+      if (loggedOut) {
+        console.log('Connection closed: logged out. Delete the session folder and scan again.');
+        reconnectAttempts = 0;
+        if (activeSock === sock) activeSock = null;
+        return;
+      }
+      console.log('Connection closed:', reason, '- will reconnect.');
+      try { sock.ev.removeAllListeners(); } catch {}
+      if (activeSock === sock) activeSock = null;
+      scheduleReconnect(plugins);
     } else if (connection === 'open') {
+      online = true;
+      onlineSince = new Date().toISOString();
+      reconnectAttempts = 0;
       lastQr = '';
       console.log(`${config.botName} is online.`);
     }
   });
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
-    const msg = messages[0];
-    if (!msg?.message) return;
-    if (msg.key?.remoteJid === 'status@broadcast') return;
-    try {
-      await handleMessage(sock, msg, plugins);
-    } catch (err) {
-      console.error('Handler error:', err);
+  // Process upsert batches sequentially so ordering is preserved.
+  let upsertQueue = Promise.resolve();
+  sock.ev.on('messages.upsert', (upsert) => {
+    upsertQueue = upsertQueue
+      .then(() => processUpsert(sock, plugins, upsert))
+      .catch((err) => console.error('upsert queue error:', err.message));
+  });
+
+  sock.ev.on('groups.update', (updates) => {
+    for (const u of updates || []) {
+      if (u?.id) invalidateGroupMetadata(u.id);
+    }
+  });
+
+  sock.ev.on('groups.upsert', (groups) => {
+    for (const g of groups || []) {
+      if (g?.id) invalidateGroupMetadata(g.id);
     }
   });
 
   sock.ev.on('group-participants.update', async (update) => {
     try {
       const { id, participants, action } = update;
+      if (id) invalidateGroupMetadata(id);
       if (!['add', 'remove'].includes(action)) return;
       const g = getGroup(id);
-      if (!g.welcome?.on) return;
+      const needWelcome = action === 'add' && g.welcome?.on;
+      const needGoodbye = action === 'remove' && g.goodbye?.on;
+      if (!needWelcome && !needGoodbye) return;
+      const meta = await getGroupMetadata(sock, id).catch(() => null);
+      const groupName = meta?.subject || 'this group';
       for (const p of participants) {
         const jid = typeof p === 'string' ? p : (p.id || p.phoneNumber || '');
         const number = String(jid).replace(/@.*/, '');
-        if (action === 'add') {
+        if (needWelcome) {
           const text = (g.welcome.text || 'Welcome @user to @group.')
             .replace(/@user/g, `@${number}`)
-            .replace(/@group/g, (await sock.groupMetadata(id).catch(() => ({ subject: 'this group' }))).subject || 'this group');
+            .replace(/@group/g, groupName);
           await sock.sendMessage(id, { text: box('Welcome', [text]), mentions: [jid] });
-        } else {
-          const text = `@${number} left the group.`;
+        }
+        if (needGoodbye) {
+          const text = (g.goodbye.text || '@user left @group.')
+            .replace(/@user/g, `@${number}`)
+            .replace(/@group/g, groupName);
           await sock.sendMessage(id, { text: box('Goodbye', [text]), mentions: [jid] });
         }
       }
@@ -140,10 +247,45 @@ async function start() {
 }
 
 const PORT = process.env.PORT || 3000;
-http.createServer((_, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end(`${config.botName} is running`);
-}).listen(PORT, '0.0.0.0', () => console.log(`Health server listening on ${PORT}`));
+const server = http.createServer((req, res) => {
+  if (req.url && req.url !== '/' && req.url !== '/health') {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false, error: 'not found' }));
+    return;
+  }
+  const body = {
+    ok: true,
+    bot: config.botName,
+    online,
+    uptimeSec: Math.round((Date.now() - startedAtBoot) / 1000),
+    onlineSince,
+    pid: process.pid
+  };
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+});
+server.listen(PORT, '0.0.0.0', () => console.log(`Health server listening on ${PORT}`));
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received, shutting down...`);
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  try { flushAll(); } catch {}
+  try { server.close(); } catch {}
+  try { require('./src/lib/rich').closeBrowser(); } catch {}
+  try {
+    if (activeSock) {
+      activeSock.ev.removeAllListeners();
+      activeSock.end(new Error('shutdown'));
+    }
+  } catch {}
+  setTimeout(() => process.exit(0), 500).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err?.message || err));
 
 start().catch((err) => {
   console.error('Failed to start bot:', err);

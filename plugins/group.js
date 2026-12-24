@@ -22,7 +22,7 @@ module.exports = {
       return ctx.reply(box('Bot Permission', ['I need to be a group admin to do that.']));
     }
 
-    const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+    const mentioned = ctx.m.mentioned || [];
     const quotedParticipant = ctx.m.quoted?.key?.participant;
     const targetsFromMention = mentioned.length ? mentioned : (quotedParticipant ? [quotedParticipant] : []);
     const numberTarget = argText.replace(/[^0-9]/g, '');

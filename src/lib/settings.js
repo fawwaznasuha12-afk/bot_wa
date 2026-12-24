@@ -1,41 +1,35 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('../../config');
+const { DB_DIR, read, write } = require('./store');
 
-const FILE = path.join(__dirname, '../../database/settings.json');
+const FILE = path.join(DB_DIR, 'settings.json');
+const DEFAULTS = () => ({ prefix: config.prefix || '.', botName: config.botName || 'RxNzzz' });
 
 function ensure() {
-  const dir = path.dirname(FILE);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
   if (!fs.existsSync(FILE)) {
-    fs.writeFileSync(FILE, JSON.stringify({ prefix: config.prefix || '.', botName: config.botName || 'RxNzzz' }, null, 2));
+    fs.writeFileSync(FILE, JSON.stringify(DEFAULTS(), null, 2));
   }
 }
 
-function read() {
-  ensure();
-  try {
-    return JSON.parse(fs.readFileSync(FILE, 'utf8'));
-  } catch {
-    return { prefix: config.prefix || '.', botName: config.botName || 'RxNzzz' };
-  }
+function readSettings() {
+  return read(FILE, DEFAULTS());
 }
 
-function write(data) {
-  ensure();
-  fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
-  return data;
+function writeSettings(data) {
+  return write(FILE, data, { debounceMs: 0 });
 }
 
 function getPrefix() {
-  return read().prefix || config.prefix || '.';
+  return readSettings().prefix || config.prefix || '.';
 }
 
 function setPrefix(prefix) {
-  const data = read();
+  const data = readSettings();
   data.prefix = prefix;
-  write(data);
+  writeSettings(data);
   return prefix;
 }
 
-module.exports = { read, write, getPrefix, setPrefix };
+module.exports = { read: readSettings, write: writeSettings, getPrefix, setPrefix };

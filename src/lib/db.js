@@ -1,69 +1,78 @@
 const fs = require('fs');
 const path = require('path');
+const { DB_DIR, read, write } = require('./store');
 
-const DB_DIR = path.join(__dirname, '../../database');
 const FILES = {
   users: path.join(DB_DIR, 'users.json'),
   store: path.join(DB_DIR, 'store.json')
 };
 
+const DEFAULT_USERS = { users: {} };
+const DEFAULT_STORE = { items: [] };
+
 function ensureDataFiles() {
   if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-  if (!fs.existsSync(FILES.users)) fs.writeFileSync(FILES.users, JSON.stringify({ users: {} }, null, 2));
-  if (!fs.existsSync(FILES.store)) fs.writeFileSync(FILES.store, JSON.stringify({ items: [] }, null, 2));
+  if (!fs.existsSync(FILES.users)) fs.writeFileSync(FILES.users, JSON.stringify(DEFAULT_USERS, null, 2));
+  if (!fs.existsSync(FILES.store)) fs.writeFileSync(FILES.store, JSON.stringify(DEFAULT_STORE, null, 2));
 }
 
+// Kept for backwards compatibility with plugins. Reads go through the in-memory
+// cache; direct writes are atomic (tmp + rename).
 function readJson(file) {
-  ensureDataFiles();
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
+  const def = file === FILES.users ? DEFAULT_USERS : file === FILES.store ? DEFAULT_STORE : {};
+  return read(file, def);
 }
 
-function writeJson(file, data) {
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+function writeJson(file, data, opts = { debounceMs: 1500 }) {
+  return write(file, data, opts);
+}
+
+function getUsersDb() {
+  const db = read(FILES.users, DEFAULT_USERS);
+  if (!db.users || typeof db.users !== 'object') db.users = {};
+  return db;
 }
 
 function getUser(jid, defaults = {}) {
-  const db = readJson(FILES.users) || { users: {} };
+  const db = getUsersDb();
+  const now = new Date().toISOString();
   if (!db.users[jid]) {
     db.users[jid] = {
       jid,
       role: defaults.role || 'user',
       name: defaults.name || '',
-      createdAt: new Date().toISOString(),
-      lastSeen: new Date().toISOString(),
+      createdAt: now,
+      lastSeen: now,
       ...defaults
     };
-    writeJson(FILES.users, db);
+    write(FILES.users, db, { debounceMs: 1500 });
   } else {
-    db.users[jid].lastSeen = new Date().toISOString();
-    writeJson(FILES.users, db);
+    db.users[jid].lastSeen = now;
+    write(FILES.users, db, { debounceMs: 1500 });
   }
   return db.users[jid];
 }
 
 function setUser(jid, patch) {
-  const db = readJson(FILES.users) || { users: {} };
+  const db = getUsersDb();
   const current = db.users[jid] || { jid, role: 'user', createdAt: new Date().toISOString() };
   db.users[jid] = { ...current, ...patch, lastSeen: new Date().toISOString() };
-  writeJson(FILES.users, db);
+  write(FILES.users, db, { debounceMs: 1500 });
   return db.users[jid];
 }
 
 function listUsers() {
-  const db = readJson(FILES.users) || { users: {} };
-  return Object.values(db.users);
+  return Object.values(getUsersDb().users);
 }
 
 function getStore() {
-  return readJson(FILES.store) || { items: [] };
+  const db = read(FILES.store, DEFAULT_STORE);
+  if (!Array.isArray(db.items)) db.items = [];
+  return db;
 }
 
 function saveStore(data) {
-  writeJson(FILES.store, data);
+  write(FILES.store, data, { debounceMs: 0 });
   return data;
 }
 

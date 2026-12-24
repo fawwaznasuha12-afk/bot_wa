@@ -1,6 +1,5 @@
-const fs = require('fs');
-const path = require('path');
 const { box } = require('../src/lib/ui');
+const { deletePlugin } = require('../src/lib/pluginManager');
 
 module.exports = {
   name: 'plugin',
@@ -45,11 +44,8 @@ module.exports = {
     if (sub === 'del' || sub === 'delete' || sub === 'remove') {
       if (ctx.role !== 'admin') return ctx.reply(box('Access Denied', ['Only the owner can delete plugins.']));
       if (!target) return ctx.reply(box('Plugin Delete', [`Usage: ${ctx.prefix}plugin del <name>`]));
-      const pluginsDir = path.join(__dirname);
-      const file = path.join(pluginsDir, `${target}.js`);
-      if (!fs.existsSync(file)) return ctx.reply(box('Plugin Delete', [`Plugin not found: ${target}.js`]));
-      // prevent deleting core? allow but warn in text not necessary; owner asked for it.
-      fs.unlinkSync(file);
+      const res = deletePlugin(target, ctx.sender);
+      if (!res.ok) return ctx.reply(box('Plugin Delete', [res.error]));
       if (typeof ctx.sock.reloadPlugins === 'function') ctx.sock.reloadPlugins();
       return ctx.reply(box('Plugin Delete', [`Deleted: ${target}.js`, 'Plugins reloaded.']));
     }

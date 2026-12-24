@@ -6,7 +6,9 @@
   "type": "commonjs",
   "scripts": {
     "start": "node index.js",
-    "dev": "node --watch index.js"
+    "dev": "node --watch index.js",
+    "test": "node --test test/",
+    "lint": "node scripts/lint.js"
   },
   "engines": {
     "node": ">=18"

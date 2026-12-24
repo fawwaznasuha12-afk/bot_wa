@@ -3,6 +3,12 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const SCRAPERS_DIR = path.join(__dirname, '../../scrapers');
+const MEDIA_TMP_DIR = path.join('/tmp', 'rxnzzz-media');
+
+function ensureMediaTmpDir() {
+  if (!fs.existsSync(MEDIA_TMP_DIR)) fs.mkdirSync(MEDIA_TMP_DIR, { recursive: true });
+  return MEDIA_TMP_DIR;
+}
 
 function listScrapers() {
   if (!fs.existsSync(SCRAPERS_DIR)) return [];
@@ -11,6 +17,9 @@ function listScrapers() {
 
 function resolveScraper(name) {
   if (!name) return null;
+  const rawInput = String(name);
+  // Never allow path traversal or absolute paths from chat input.
+  if (rawInput.includes('/') || rawInput.includes('\\') || rawInput.includes('..')) return null;
   const files = listScrapers();
   const aliases = {
     tt: 'scrape-tiktokdownloader.js',
@@ -59,6 +68,9 @@ function resolveScraper(name) {
 }
 
 function loadModule(file) {
+  if (!file || !path.resolve(file).startsWith(path.resolve(SCRAPERS_DIR) + path.sep)) {
+    throw new Error('Scraper path is outside the scrapers directory.');
+  }
   delete require.cache[require.resolve(file)];
   return require(file);
 }
@@ -158,7 +170,7 @@ async function runScraper(name, input, options = {}) {
     if (base === 'canvas-newspapperTypography.js' && typeof mod.generateVideo === 'function') {
       const text = args.join(' ').trim();
       if (!text) return { ok: false, error: 'Usage: .sc newspaper <text>', file: base };
-      const out = path.join('/tmp/opencode', `newspaper_${Date.now()}.mp4`);
+      const out = path.join(ensureMediaTmpDir(), `newspaper_${Date.now()}.mp4`);
       const result = await mod.generateVideo(text, { output: out });
       return { ok: true, file: base, type: 'file', mediaPath: result.output || out, mediaType: 'video', data: { output: result.output || out } };
     }

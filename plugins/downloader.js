@@ -1,9 +1,32 @@
 const axios = require('axios');
 const { box } = require('../src/lib/ui');
 
-async function fetchBuffer(url, headers = {}) {
-  const res = await axios.get(url, { responseType: 'arraybuffer', headers, timeout: 60000, maxRedirects: 5 });
-  return Buffer.from(res.data);
+const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024; // 100 MB safety cap
+
+function assertHttpUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    throw new Error('Invalid URL.');
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only http/https URLs are allowed.');
+  return parsed;
+}
+
+async function fetchBuffer(url, headers = {}, maxBytes = MAX_DOWNLOAD_BYTES) {
+  assertHttpUrl(url);
+  const res = await axios.get(url, {
+    responseType: 'arraybuffer',
+    headers,
+    timeout: 60000,
+    maxRedirects: 5,
+    maxContentLength: maxBytes,
+    maxBodyLength: maxBytes
+  });
+  const buf = Buffer.from(res.data);
+  if (buf.length > maxBytes) throw new Error('File is too large to download.');
+  return buf;
 }
 
 async function tiktokDownload(url) {

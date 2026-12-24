@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { box } = require('../src/lib/ui');
+const { siputzx, extractData } = require('../src/lib/siputzx');
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -8,24 +9,68 @@ async function fetchBuffer(url) {
   return Buffer.from(res.data);
 }
 
-async function stalkTikTok(username) {
-  const user = username.replace(/^@/, '').trim();
-  const { data } = await axios.get(`https://www.tikwm.com/api/user/info?unique_id=${encodeURIComponent(user)}`, {
-    timeout: 30000,
-    headers: { 'User-Agent': UA }
-  });
-  if (!data || data.code !== 0 || !data.data) throw new Error(data?.msg || 'TikTok user not found.');
-  const u = data.data.user || {};
-  const s = data.data.stats || {};
-  return {
-    platform: 'TikTok',
-    username: u.uniqueId || user,
-    name: u.nickname || '-',
-    bio: u.signature || '-',
-    avatar: u.avatarLarger || u.avatarMedium || u.avatarThumb || null,
-    stats: { followers: s.followerCount, following: s.followingCount, likes: s.heartCount, videos: s.videoCount },
-    url: `https://www.tiktok.com/@${u.uniqueId || user}`
+function formatProfile(p) {
+  const lines = [
+    `Platform: ${p.platform || '-'}`,
+    `Username: ${p.username || p.handle || '-'}`,
+    `Name: ${p.name || '-'}`,
+    `Bio: ${p.bio || '-'}`,
+    `URL: ${p.url || '-'}`,
+    `Verified: ${p.verified ? 'yes' : 'no'}`,
+    `Private: ${p.private || p.privateAccount ? 'yes' : 'no'}`
+  ];
+  if (p.stats) {
+    for (const [k, v] of Object.entries(p.stats)) {
+      if (v === undefined || v === null) continue;
+      lines.push(`${k[0].toUpperCase() + k.slice(1)}: ${v}`);
+    }
+  }
+  return lines;
+}
+
+async function stalkViaSiputzx(sub, target) {
+  const map = {
+    tt: '/api/stalk/tiktok',
+    tiktok: '/api/stalk/tiktok',
+    ig: '/api/stalk/instagram',
+    instagram: '/api/stalk/instagram',
+    gh: '/api/stalk/github',
+    github: '/api/stalk/github',
+    yt: '/api/stalk/youtube',
+    youtube: '/api/stalk/youtube',
+    x: '/api/stalk/twitter',
+    twitter: '/api/stalk/twitter',
+    threads: '/api/stalk/threads',
+    pinterest: '/api/stalk/pinterest',
+    roblox: '/api/stalk/roblox'
   };
+  const p = map[sub];
+  if (!p) return null;
+  let queryName = 'username';
+  if (sub === 'threads' || sub === 'pinterest') queryName = 'q';
+  const res = await siputzx(p, { [queryName]: target }, { cache: false });
+  const data = extractData(res);
+  if (!data) throw new Error('No data returned.');
+  // Normalize ke bentuk profil umum
+  const out = {
+    platform: data.platform || sub.charAt(0).toUpperCase() + sub.slice(1),
+    username: data.username || data.handle || target,
+    name: data.name || data.nickname || data.username || data.handle || target,
+    bio: data.bio || data.signature || null,
+    avatar: data.avatar || data.avatarLarger || data.profile_pic || data.profile_pic_url || null,
+    url: data.url,
+    verified: data.verified || false,
+    private: data.private || data.privateAccount || false,
+    stats: data.stats || {}
+  };
+  if (data.user && typeof data.user === 'object') {
+    out.name = out.name || data.user.nickname || data.user.name;
+    out.bio = out.bio || data.user.signature || data.user.bio;
+    out.avatar = out.avatar || data.user.avatarLarger || data.user.profile_pic;
+    out.stats = { ...out.stats, ...data.user.stats };
+    if (!out.url && data.user.url) out.url = data.user.url;
+  }
+  return out;
 }
 
 async function stalkInstagram(username) {
@@ -80,7 +125,7 @@ async function stalkYouTubeChannel(query) {
   const desc = getMeta('og:description') || getMeta('description') || '-';
   const canonical = (html.match(/<link rel="canonical" href="([^"]+)"/i) || [])[1] || url;
   let subs = '-';
-  const subMatch = html.match(/"subscriberCountText":\{"simpleText":"([^"]+)"\}/);
+  const subMatch = html.match(/\"subscriberCountText\":{\"simpleText\":\"([^\"]+)\"\}/);
   if (subMatch) subs = subMatch[1];
   return {
     platform: 'YouTube',
@@ -93,54 +138,38 @@ async function stalkYouTubeChannel(query) {
   };
 }
 
-function formatProfile(p) {
-  const lines = [
-    `Platform: ${p.platform}`,
-    `Username: ${p.username || '-'}`,
-    `Name: ${p.name || '-'}`
-  ];
-  if (p.verified !== undefined) lines.push(`Verified: ${p.verified ? 'yes' : 'no'}`);
-  if (p.private !== undefined) lines.push(`Private: ${p.private ? 'yes' : 'no'}`);
-  if (p.bio) lines.push(`Bio: ${String(p.bio).slice(0, 300)}`);
-  if (p.stats) {
-    for (const [k, v] of Object.entries(p.stats)) {
-      if (v === undefined || v === null) continue;
-      lines.push(`${k[0].toUpperCase() + k.slice(1)}: ${v}`);
-    }
-  }
-  if (p.url) lines.push(`URL: ${p.url}`);
-  return lines;
-}
-
 module.exports = {
   name: 'stalk',
   alias: ['stalktt', 'stalkig', 'stalkyt', 'stalkgh', 'igstalk', 'ttstalk', 'ytstalk'],
   category: 'osint',
-  desc: 'Look up public profiles (TikTok/IG/YouTube/GitHub/X)',
-  usage: '.stalk tt <username> | .stalk ig <username> | .stalk yt <@channel> | .stalk gh <username> | .stalk x <username>',
+  desc: 'Look up public profiles via SiputzX API (TikTok/IG/YouTube/GitHub/X/Threads/Pinterest/Roblox)',
+  usage: '.stalk tt <username> | .stalk ig <username> | .stalk yt <@channel|url> | .stalk gh <username> | .stalk x <username> | .stalk threads <q> | .stalk pinterest <q> | .stalk roblox <user>',
   async execute(ctx) {
     const map = { stalktt: 'tt', ttstalk: 'tt', stalkig: 'ig', igstalk: 'ig', stalkyt: 'yt', ytstalk: 'yt', stalkgh: 'gh' };
     let sub = map[ctx.command] || (ctx.args[0] || '').toLowerCase();
     let target = map[ctx.command] ? ctx.text.trim() : ctx.args.slice(1).join(' ').trim();
 
-    if (!map[ctx.command] && !target && ctx.args[0] && /^https?:\/\//i.test(ctx.args[0])) {
+    if (!map[ctx.command] && !target && ctx.args[0] && /^https?:\\/\\//i.test(ctx.args[0])) {
       const u = ctx.args[0];
-      if (/tiktok\.com/i.test(u)) { sub = 'tt'; target = u.split('@').pop().split(/[/?]/)[0]; }
-      else if (/instagram\.com/i.test(u)) { sub = 'ig'; target = u.split('instagram.com/').pop().split(/[/?]/)[0]; }
-      else if (/youtube\.com|youtu\.be/i.test(u)) { sub = 'yt'; target = u; }
-      else if (/github\.com/i.test(u)) { sub = 'gh'; target = u.split('github.com/').pop().split(/[/?]/)[0]; }
-      else if (/x\.com|twitter\.com/i.test(u)) { sub = 'x'; target = u.split('/').filter(Boolean).pop(); }
+      if (/tiktok\\.com/i.test(u)) { sub = 'tt'; target = u.split('@').pop().split(/[/?]/)[0]; }
+      else if (/instagram\\.com/i.test(u)) { sub = 'ig'; target = u.split('instagram.com/').pop().split(/[/?]/)[0]; }
+      else if (/youtube\\.com|youtu\\.be/i.test(u)) { sub = 'yt'; target = u; }
+      else if (/github\\.com/i.test(u)) { sub = 'gh'; target = u.split('github.com/').pop().split(/[/?]/)[0]; }
+      else if (/x\\.com|twitter\\.com/i.test(u)) { sub = 'x'; target = u.split('/').filter(Boolean).pop(); }
     }
 
-    if (!['tt', 'tiktok', 'ig', 'instagram', 'yt', 'youtube', 'gh', 'github', 'x', 'twitter'].includes(sub)) {
+    if (!['tt', 'tiktok', 'ig', 'instagram', 'yt', 'youtube', 'gh', 'github', 'x', 'twitter', 'threads', 'pinterest', 'roblox'].includes(sub)) {
       return ctx.reply(box('Stalker', [
         `${ctx.prefix}stalk tt <username>`,
         `${ctx.prefix}stalk ig <username>`,
         `${ctx.prefix}stalk yt <@channel|url>`,
         `${ctx.prefix}stalk gh <username>`,
         `${ctx.prefix}stalk x <username>`,
+        `${ctx.prefix}stalk threads <query>`,
+        `${ctx.prefix}stalk pinterest <query>`,
+        `${ctx.prefix}stalk roblox <user>`,
         '',
-        'TikTok/Instagram: sends profile photo when available.'
+        'TikTok/Instagram/YouTube: sends profile photo when available.'
       ]));
     }
     if (!target) return ctx.reply(box('Stalker', ['Provide a username or URL.']));
@@ -148,20 +177,33 @@ module.exports = {
     await ctx.react('🔎');
     try {
       let profile;
-      if (sub === 'tt' || sub === 'tiktok') profile = await stalkTikTok(target);
-      else if (sub === 'ig' || sub === 'instagram') profile = await stalkInstagram(target);
-      else if (sub === 'gh' || sub === 'github') profile = await stalkGitHub(target);
-      else if (sub === 'yt' || sub === 'youtube') profile = await stalkYouTubeChannel(target);
-      else if (sub === 'x' || sub === 'twitter') {
-        const user = target.replace(/^@/, '').trim();
-        const url = `https://r.jina.ai/http://x.com/${encodeURIComponent(user)}`;
-        let bio = '-';
+      if (sub === 'ig' || sub === 'instagram') {
+        // SiputzX has no IG stalk endpoint; keep direct scraper.
+        profile = await stalkInstagram(target);
+      } else if (sub === 'yt' || sub === 'youtube') {
+        profile = await stalkYouTubeChannel(target);
+      } else {
         try {
-          const { data } = await axios.get(url, { timeout: 20000, headers: { 'User-Agent': UA } });
-          const text = String(data).slice(0, 2000);
-          bio = text.split('\n').slice(0, 4).join(' ').slice(0, 300) || '-';
-        } catch {}
-        profile = { platform: 'X (Twitter)', username: user, name: user, bio, avatar: null, stats: {}, url: `https://x.com/${user}` };
+          profile = await stalkViaSiputzx(sub, target);
+        } catch (apiErr) {
+          // Fallback to legacy scrapers when API is down/429.
+          if (sub === 'tt' || sub === 'tiktok') profile = await (() => {
+            const user = target.replace(/^@/, '').trim();
+            return axios.get(`https://www.tikwm.com/api/user/info?unique_id=${encodeURIComponent(user)}`, { timeout: 30000, headers: { 'User-Agent': UA } })
+              .then(({ data }) => {
+                if (!data || data.code !== 0 || !data.data) throw new Error(data?.msg || 'TikTok user not found.');
+                const u = data.data.user || {}; const s = data.data.stats || {};
+                return {
+                  platform: 'TikTok', username: u.uniqueId || user, name: u.nickname || '-', bio: u.signature || '-',
+                  avatar: u.avatarLarger || u.avatarMedium || u.avatarThumb || null,
+                  stats: { followers: s.followerCount, following: s.followingCount, likes: s.heartCount, videos: s.videoCount },
+                  url: `https://www.tiktok.com/@${u.uniqueId || user}`
+                };
+              });
+          })();
+          else if (sub === 'gh' || sub === 'github') profile = await stalkGitHub(target);
+          else throw apiErr;
+        }
       }
 
       const caption = box(`${profile.platform} Profile`, formatProfile(profile));

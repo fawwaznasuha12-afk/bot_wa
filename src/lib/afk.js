@@ -11,12 +11,12 @@ function getAfk(jid) {
 function setAfk(jid, data) {
   const db = read(FILE, def);
   db.users[jid] = data;
-  write(FILE, db);
+  write(FILE, db, { debounceMs: 1500 });
 }
 function clearAfk(jid) {
   const db = read(FILE, def);
   delete db.users[jid];
-  write(FILE, db);
+  write(FILE, db, { debounceMs: 1500 });
 }
 function listAfk() {
   const db = read(FILE, def);

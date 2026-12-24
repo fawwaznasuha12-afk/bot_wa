@@ -1,22 +1,82 @@
+const MESSAGE_FIELDS = [
+  'conversation',
+  'extendedTextMessage',
+  'imageMessage',
+  'videoMessage',
+  'documentMessage',
+  'audioMessage',
+  'stickerMessage',
+  'contactMessage',
+  'contactsArrayMessage',
+  'locationMessage',
+  'liveLocationMessage',
+  'reactionMessage',
+  'buttonsResponseMessage',
+  'listResponseMessage',
+  'templateButtonReplyMessage',
+  'ephemeralMessage',
+  'viewOnceMessage',
+  'viewOnceMessageV2',
+  'viewOnceMessageV2Extension',
+  'editedMessage',
+  'protocolMessage'
+];
+
+function unwrap(message) {
+  let m = message || {};
+  for (let i = 0; i < 4; i++) {
+    if (m.ephemeralMessage?.message) m = m.ephemeralMessage.message;
+    else if (m.viewOnceMessage?.message) m = m.viewOnceMessage.message;
+    else if (m.viewOnceMessageV2?.message) m = m.viewOnceMessageV2.message;
+    else if (m.viewOnceMessageV2Extension?.message) m = m.viewOnceMessageV2Extension.message;
+    else if (m.documentWithCaptionMessage?.message) m = m.documentWithCaptionMessage.message;
+    else break;
+  }
+  return m;
+}
+
+function getContextInfo(message) {
+  const m = unwrap(message);
+  for (const field of MESSAGE_FIELDS) {
+    if (field === 'conversation') continue;
+    const ctx = m[field]?.contextInfo;
+    if (ctx) return ctx;
+  }
+  // fallback: scan every object on the message
+  for (const value of Object.values(m)) {
+    if (value && typeof value === 'object' && value.contextInfo) return value.contextInfo;
+  }
+  return null;
+}
+
 function getText(msg) {
-  const m = msg.message || {};
+  const m = unwrap(msg?.message);
   return (
     m.conversation ||
     m.extendedTextMessage?.text ||
     m.imageMessage?.caption ||
     m.videoMessage?.caption ||
     m.documentMessage?.caption ||
+    m.documentWithCaptionMessage?.message?.documentMessage?.caption ||
     m.buttonsResponseMessage?.selectedButtonId ||
     m.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    m.templateButtonReplyMessage?.selectedId ||
     ''
   );
 }
 
 function getQuoted(msg) {
-  const ctx = msg.message?.extendedTextMessage?.contextInfo;
-  return ctx?.quotedMessage
-    ? { key: { remoteJid: msg.key.remoteJid, id: ctx.stanzaId, participant: ctx.participant }, message: ctx.quotedMessage }
-    : null;
+  const ctx = getContextInfo(msg?.message);
+  if (!ctx?.quotedMessage) return null;
+  return {
+    key: {
+      remoteJid: msg.key?.remoteJid,
+      id: ctx.stanzaId,
+      participant: ctx.participant
+    },
+    message: ctx.quotedMessage,
+    sender: ctx.participant || null
+  };
 }
 
 function jidToNumber(jid = '') {
@@ -48,6 +108,9 @@ function serialize(sock, msg) {
   const pushName = msg.pushName || '';
   const body = getText(msg).trim();
   const quoted = getQuoted(msg);
+  const contextInfo = getContextInfo(msg.message) || {};
+  const mentioned = contextInfo.mentionedJid || [];
+  const isReply = Boolean(quoted);
   return {
     from,
     isGroup,
@@ -57,8 +120,11 @@ function serialize(sock, msg) {
     pushName,
     body,
     quoted,
+    contextInfo,
+    mentioned,
+    isReply,
     msg
   };
 }
 
-module.exports = { getText, serialize, jidToNumber };
+module.exports = { getText, getQuoted, getContextInfo, unwrap, serialize, jidToNumber };
